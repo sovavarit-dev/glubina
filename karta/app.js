@@ -1067,7 +1067,8 @@ window.startApp = function () {
     const consent = kind === "consent";
     app.innerHTML = `<div class="stack">${back(S.profile ? "#/" : "#/hello/2", "Назад")}
       <h1>${consent ? "Согласие на обработку персональных данных" : "Политика конфиденциальности"}</h1>
-      <p class="lead">[Полный текст — подготовим до запуска.]</p>
+      <div class="pol">${(window.POLICY && window.POLICY[consent ? "consent" : "privacy"]) || "<p>Текст загружается, обнови страницу.</p>"}</div>
+      <a class="small" href="#/policy/${consent ? "privacy" : "consent"}" style="color:var(--cream);text-decoration:underline">${consent ? "Политика конфиденциальности" : "Согласие на обработку персональных данных"}</a>
     </div>`;
   }
 
