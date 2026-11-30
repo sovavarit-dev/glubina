@@ -130,7 +130,15 @@ window.startApp = function () {
   }
   // промокод (декабрь 2026): люди уже проходили эти погружения вживую — все открыто сразу, интеграции без ожидания
   const promoOpen = () => !!(S.access && S.access.plan === "promo" && now() < new Date((S.access.until || "2026-12-30") + "T23:59:59").getTime());
-  const isOpen = (id) => { const p = prac(id); if (promoOpen() && p && !p.soon) return true; return !!counted(id) || (unlockAt(id) !== null && now() >= unlockAt(id)); };
+  // доступ по тарифу. Пробный период: первое погружение «Первых шагов» и одно вне циклов (любое, на выбор).
+  // После пробного периода новые погружения, подкасты, Проводник и вопросы Насте – с подпиской; свои записи и пройденное остаются.
+  const planNow = () => (S.access && S.access.plan) || "trial";
+  const fullAcc = () => promoOpen() || ["basic", "full", "paid", "owner", "gift"].includes(planNow());
+  const trialAcc = () => planNow() === "trial" && !(S.access && S.access.untilTs && Date.now() > S.access.untilTs);
+  const askAcc = () => promoOpen() || ["full", "paid", "owner", "gift"].includes(planNow());
+  const trialFreeLeft = () => !FREE.some((f) => counted(f.id));
+  const subLocked = (p) => !!p && !p.soon && !fullAcc() && !counted(p.id) && !(trialAcc() && (p._free ? trialFreeLeft() : p._ci === 0 && p._i === 0));
+  const isOpen = (id) => { const p = prac(id); if (subLocked(p)) return false; if (promoOpen() && p && !p.soon) return true; if (trialAcc() && p && p._free && !p.soon) return true; return !!counted(id) || (unlockAt(id) !== null && now() >= unlockAt(id)); };
   const integrAt = (id) => (counted(id) ? counted(id) + INTEGRATION_AFTER : null);
   const hasInt = (p) => !!(p && p.integration && !p.integration.soon);
   const integrOpen = (id) => hasInt(prac(id)) && (promoOpen() || (!!counted(id) && now() >= integrAt(id)));
@@ -141,6 +149,7 @@ window.startApp = function () {
   }
   const lockHint = (p) => {
     if (p.soon) return "скоро";
+    if (subLocked(p)) return "откроется с подпиской";
     if (p._free) return "откроется после «" + cycle.title + "» · " + cyCount(cycle) + " из " + real(cycle).length;
     const at = unlockAt(p.id);
     if (at) return "откроется " + fmtWhen(at);
@@ -341,8 +350,8 @@ window.startApp = function () {
   // «Обсудить с Настей»: обычно / пробный период / вопросы месяца закончились
   function nastyaBox() {
     const m = new Date(now()), used = (S.questions || []).filter((q) => { const d = new Date(q.at); return d.getMonth() === m.getMonth() && d.getFullYear() === m.getFullYear(); }).length;
-    const trial = S.plan === "trial", lim = used >= 4;
-    const sub = trial ? "Вопросы Насте откроются после оформления подписки. Сессию можно записать уже сейчас." : lim ? used + " из 4 вопросов в этом месяце. Похоже, вопросов становится больше — может, пора поговорить на сессии?" : "Ответ придет сюда, в приложение, в течение 48 часов · " + used + " из 4 вопросов в этом месяце";
+    const trial = !askAcc(), lim = used >= 4;
+    const sub = trial ? (fullAcc() ? "Вопросы Насте входят в «Подписку с ответами Насти». Сессию" : "Вопросы Насте откроются после оформления подписки. Сессию") + " можно записать уже сейчас." : lim ? used + " из 4 вопросов в этом месяце. Похоже, вопросов становится больше — может, пора поговорить на сессии?" : "Ответ придет сюда, в приложение, в течение 48 часов · " + used + " из 4 вопросов в этом месяце";
     const ask = trial ? `<span class="btn milk dis">${ICN_LOCK}<span style="margin-left:6px">Вопрос</span></span>` : lim ? `<a class="btn milk" href="#/ask">Вопрос · 500 ₽</a>` : `<a class="btn" href="#/ask">Задать вопрос</a>`;
     const ses = `<a class="btn ${trial || lim ? "" : "milk"}" href="#/consult">Записаться на сессию</a>`;
     return `<div class="card nbox"><div class="row" style="gap:14px;align-items:flex-start"><span class="av-n">Н</span><span class="stack" style="gap:4px"><b style="font-size:17px;font-weight:500;color:var(--cream)">Обсудить с Настей</b><span class="small" style="font-size:13px;color:var(--text-body)">${sub}</span></span></div><div class="two">${lim ? ses + ask : ask + ses}</div></div>`;
@@ -460,6 +469,7 @@ window.startApp = function () {
   };
   // вопрос Насте: пока хранится на устройстве, отправка заработает с сервером
   function Ask() {
+    if (!askAcc()) return go("#/sub");
     if (!S.questions) S.questions = [];
     const list = S.questions.slice().reverse();
     app.innerHTML = `<div class="stack">${back("#/aid", "Аптечка")}
@@ -661,7 +671,9 @@ window.startApp = function () {
     draw();
   }
   // Проводник (тест): чат с YandexGPT через облачную функцию. Открыт только по ключу предпросмотра и тестировщикам.
-  let guideOK = null, guideBusy = false;
+  let guideOK = null, guideBusy = false, guideAcc = null; // guideAcc: {plan, left} от сервера
+  const guideShut = () => guideAcc && (guideAcc.plan === "expired" || (guideAcc.plan === "trial" && guideAcc.left <= 0));
+  const guideLockCard = () => `<div class="card stack" style="gap:10px"><b>${guideAcc && guideAcc.plan === "trial" ? "5 ответов пробного периода закончились" : "Проводник открыт в подписке"}</b><span class="small">Разговоры, которые уже были, сохранены в Моей карте. Без ограничений Проводник доступен с подпиской.</span><a class="btn" href="#/sub">Подписка</a><span class="small" style="font-size:12px">Если сейчас очень плохо – открой Аптечку или позвони на телефон доверия 8-800-2000-122. Если опасно – 112.</span></div>`;
   // расшифровка голоса — через бота: он принимает и Telegram, и вход на сайте
   const sttApi = (audio) => fetch(window.KARTA_BOT || window.KARTA_API, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS || {}), body: JSON.stringify({ action: "stt", audio }) })
     .then((r) => r.json().then((j) => ({ ok: r.ok, status: r.status, j })), () => ({ ok: false, status: 0, j: {} }));
@@ -711,7 +723,7 @@ window.startApp = function () {
     if (guideOK === false) return GuideSoon();
     if (guideOK === null) {
       app.innerHTML = `<div class="stack"><h1>Проводник</h1><p class="small">Открываю…</p></div>`;
-      gApi({ action: "hello" }).then((r) => { guideOK = !!(r.ok && r.j.ok); if (location.hash.startsWith("#/guide")) Guide(); });
+      gApi({ action: "hello" }).then((r) => { guideOK = !!(r.ok && r.j.ok); guideAcc = r.ok && r.j.acc ? r.j.acc : null; if (location.hash.startsWith("#/guide")) Guide(); });
       return;
     }
     // пауза больше 3 часов — новый разговор (разбор логов 09.11: разговоры склеивались)
@@ -720,6 +732,7 @@ window.startApp = function () {
     if (S.guideImg) { S.guideImg = null; save(); }
     const g = (S.profile && S.profile.gender) || "n";
     setBg("ProvodnikChat-1.jpg", { top: true });
+    if (!G.msgs.length && guideShut()) { app.innerHTML = `<div class="stack"><div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div><div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1></div>${guideLockCard()}</div>`; return; }
     if (!G.msgs.length && !G.mode && G.dive) return guideStart(G, "dive");
     if (!G.msgs.length && !G.mode) return guidePick(G);
     const bubbles = G.msgs.map((m, i) => m.r === "u" ? `<div class="b me">${esc(m.t)}</div>` :
@@ -728,9 +741,9 @@ window.startApp = function () {
     app.innerHTML = `<div class="stack">
       <div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div><div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">Разговор сохраняется в Моей карте</p>
       ${G.mode ? `<button type="button" class="gmode" id="gchg">${GMODE[G.mode]}${G.msgs.length > 1 ? "" : " · сменить"}</button>` : ""}
-      <p class="small" style="font-size:12px">Тестовый режим. Если сейчас опасно – звони 112.</p></div>
+      <p class="small" style="font-size:12px">${guideAcc && guideAcc.plan === "trial" && guideAcc.left > 0 ? "Пробный период: осталось ответов – " + guideAcc.left + " из 5. " : ""}Тестовый режим. Если сейчас опасно – звони 112.</p></div>
       <div class="chat" id="gch">${bubbles}${guideBusy ? `<div class="b typing" aria-label="Проводник пишет"><i></i><i></i><i></i></div>` : ""}</div>
-      ${G.wait ? `<div class="stack" style="gap:10px"><a class="btn" href="#/after/${G.wait}">Записать, что пришло сразу после</a><button type="button" class="btn ghost" id="gwnew">Выбрать другой разговор</button></div>` : ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
+      ${guideShut() && !ent ? guideLockCard() : G.wait ? `<div class="stack" style="gap:10px"><a class="btn" href="#/after/${G.wait}">Записать, что пришло сразу после</a><button type="button" class="btn ghost" id="gwnew">Выбрать другой разговор</button></div>` : ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
       <div class="gdock">${G.msgs.some((m) => m.r === "u") ? `<div class="gact"><button type="button" class="gend" id="gend"${guideBusy ? " disabled" : ""}>Завершить диалог</button><a href="#" id="gnew">Новый разговор</a></div>` : ""}<textarea id="gin" class="inp" rows="2" maxlength="1500" placeholder="Напиши, что сейчас важно…" style="flex:1;resize:none;border-radius:24px"${guideBusy ? " disabled" : ""}>${esc(S.guideDraft || "")}</textarea><button class="sendb" id="gsend"${guideBusy ? " disabled" : ""} aria-label="Отправить"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1E33" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
 `}</div>`;
     const ch = $("#gch"); if (ch && ch.lastElementChild && G.msgs.length > 1) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -760,7 +773,8 @@ window.startApp = function () {
       G.msgs.push({ r: "u", t }); G.last = Date.now(); guideBusy = true; S.guideDraft = ""; save(); Guide();
       gApi({ action: "say", conv: G.conv, text: t, gender: g, mode: G.mode || "", open: G.open || "", ctx: guideCtx(G) }).then((r) => {
         guideBusy = false;
-        if (r.ok && r.j.text) G.msgs.push({ r: "a", t: r.j.text, i: r.j.i });
+        if (r.ok && r.j.text) { G.msgs.push({ r: "a", t: r.j.text, i: r.j.i }); if (guideAcc && typeof r.j.left === "number") guideAcc.left = r.j.left; }
+        else if (r.status === 402) { G.msgs.pop(); if (r.j && r.j.acc) guideAcc = r.j.acc; }
         else { G.msgs.pop(); toast(r.status === 429 ? "Разговор получился длинным — начни новый" : "Проводник не ответил. Попробуй еще раз"); setTimeout(() => { const x = $("#gin"); if (x) x.value = t; }, 0); }
         save(); if (location.hash.startsWith("#/guide")) Guide();
       });
@@ -1646,16 +1660,24 @@ window.startApp = function () {
   // свои обложки выпусков: большая — на странице выпуска, маленькая — в списках
   const EP_ART = { zapros: "zapros", "zapros-vselennaya": "zapros", "net-ego": "net-ego", soprotivlenie: "soprotivlenie" };
   const epArt = (e, small) => e && EP_ART[e.id] ? "img/pod/" + EP_ART[e.id] + (small ? "-s" : "") + ".webp" : "";
+  // пробный период: первые 3 выпуска первой серии; после него подкасты – с подпиской
+  const epLocked = (e, ser) => {
+    if (!e || fullAcc()) return false;
+    if (!trialAcc()) return true;
+    ser = ser || e.series;
+    const se = PODS.find((x) => !x.single); if (!se || !ser || ser.id !== se.id) return true;
+    return se.episodes.filter((x) => x.src).slice(0, 3).every((x) => x.id !== e.id);
+  };
   const POD_TH = (se) => V27 + (se && se.single ? "Podkasty-3.webp" : "Podkasty-2.webp");
   function Pods() {
     setBg("Podkasty-1.webp", { light: true, pos: "78% 100%" });
-    const cont = EPS.filter((e) => e.src && !podSt(e.id).done && podSt(e.id).pos > 5).sort((a, b) => (podSt(b.id).at || 0) - (podSt(a.id).at || 0))[0];
+    const cont = EPS.filter((e) => e.src && !epLocked(e) && !podSt(e.id).done && podSt(e.id).pos > 5).sort((a, b) => (podSt(b.id).at || 0) - (podSt(a.id).at || 0))[0];
     let h = `<div class="stack pd-main" style="gap:18px">${back("#/lib", "Бухта")}<h1>Подкасты</h1>`;
     if (cont) { const st = podSt(cont.id); h += `<a class="pd-cont" href="#/ep/${cont.id}"><img src="${epArt(cont, true) || POD_TH(cont.series)}" alt=""><span class="t"><span class="cap">Продолжить</span><b>${esc(cont.title)}</b><span class="pd-bar"><i style="width:${Math.min(100, (st.pos / cont.dur) * 100).toFixed(0)}%"></i></span><span class="small" style="font-size:12px">осталось ${Math.max(1, Math.round((cont.dur - st.pos) / 60))} мин</span></span><span class="pd-play">${ICN_PLAY}</span></a>`; }
     if (!PODS.length) h += `<p class="lead">Подкасты появятся после подключения.</p>`;
     h += `<div class="pd-gap" id="pdgap"></div><div class="cap pd-cap" id="pdcap">Серии и выпуски</div><div class="stack" style="gap:8px">`;
     PODS.forEach((se) => {
-      if (se.single) { h += se.episodes.map((e) => `<a class="pd-row" href="#/ep/${e.id}"><img src="${epArt(e, true) || e.cover || POD_TH(se)}" alt=""><span class="t"><b>${esc(e.title)}</b><span class="small">выпуск${e.dur ? " · " + Math.round(e.dur / 60) + " мин" : ""}</span></span>${icon.chev}</a>`).join(""); return; }
+      if (se.single) { h += se.episodes.map((e) => `<a class="pd-row" href="${epLocked(e, se) ? "#/sub" : "#/ep/" + e.id}"><img src="${epArt(e, true) || e.cover || POD_TH(se)}" alt=""><span class="t"><b>${esc(e.title)}</b><span class="small">${epLocked(e, se) ? "откроется с подпиской" : "выпуск" + (e.dur ? " · " + Math.round(e.dur / 60) + " мин" : "")}</span></span>${epLocked(e, se) ? `<span class="pr-i lk">${ICN_LOCK}</span>` : icon.chev}</a>`).join(""); return; }
       const n = se.episodes.filter((e) => e.n).length || se.episodes.length, d = se.episodes.filter((e) => podSt(e.id).done).length;
       h += `<a class="pd-row" href="#/series/${se.id}"><img src="${POD_TH(se)}" alt=""><span class="t"><b>${esc(se.title)}</b><span class="row" style="gap:8px"><span class="cy-dots ink">${Array.from({ length: Math.min(n, 8) }, (_, i) => `<i class="${i < d ? "on" : ""}"></i>`).join("")}</span><span class="small" style="font-size:12px">${d} из ${n}</span></span></span>${icon.chev}</a>`;
     });
@@ -1668,15 +1690,15 @@ window.startApp = function () {
   function Series(sid) {
     const se = PODS.find((x) => x.id === sid); if (!se) return go("#/pod");
     setBg("PodkastVypusk-1.webp", { light: true, top: true });
-    const cur = se.episodes.find((e) => e.src && !podSt(e.id).done);
+    const cur = se.episodes.find((e) => e.src && !podSt(e.id).done && !epLocked(Object.assign({ series: se }, e)));
     let h = `<img class="cy-hero" src="${V27}Podkasty-2.webp" alt=""><div class="stack" style="gap:18px">${back("#/pod", "Подкасты")}<div style="height:calc(min(100vw,520px) * .62)"></div>
       <div class="scr-h"><div class="cap">${esc(se.kicker || "Серия")}</div><h1>${esc(se.title)}</h1>${se.desc ? `<p>${esc(se.desc)}</p>` : ""}<span class="small">${se.episodes.length} выпусков · письменная практика к каждому</span></div>
       ${se.order ? `<div class="card" style="font-size:13px;line-height:1.5">${esc(se.order)}</div>` : ""}
       <div class="stack" style="gap:8px">`;
     se.episodes.forEach((e) => {
-      const st = podSt(e.id), soon = !e.src, isCur = cur && cur.id === e.id;
-      const meta = soon ? "скоро" : Math.round(e.dur / 60) + " мин";
-      const inner = `<span class="pr-i${st.done ? "" : isCur ? " on" : " lk"}">${st.done ? ICN_CHECK : soon ? (e.n || "") : ICN_PLAY}</span><span class="t"><b>${esc(e.title)}</b><span>${esc(e.sub || "")}${e.sub ? " · " : ""}${meta}${!st.done && st.pos > 5 ? " · с " + fmt(st.pos) : ""}</span></span>`;
+      const st = podSt(e.id), lk = !e.src ? false : epLocked(Object.assign({ series: se }, e)), soon = !e.src || lk, isCur = cur && cur.id === e.id && !lk;
+      const meta = !e.src ? "скоро" : lk ? "откроется с подпиской" : Math.round(e.dur / 60) + " мин";
+      const inner = `<span class="pr-i${st.done ? "" : isCur ? " on" : " lk"}">${st.done ? ICN_CHECK : lk ? ICN_LOCK : soon ? (e.n || "") : ICN_PLAY}</span><span class="t"><b>${esc(e.title)}</b><span>${esc(e.sub || "")}${e.sub ? " · " : ""}${meta}${!st.done && st.pos > 5 ? " · с " + fmt(st.pos) : ""}</span></span>`;
       h += soon ? `<div class="pr-row off">${inner}</div>` : `<a class="pr-row${isCur ? " cur" : ""}" href="#/ep/${e.id}">${inner}</a>`;
     });
     app.innerHTML = h + `</div></div>`;
@@ -1684,6 +1706,7 @@ window.startApp = function () {
   const ICN_PREV = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>', ICN_NEXT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>';
   function Episode(id) {
     const e = epById(id); if (!e || !e.src) return go("#/pod");
+    if (epLocked(e)) return go("#/sub");
     setBg("PodkastVypusk-1.webp", { light: true, top: true });
     const se = e.series, st = podSt(id), nStage = se.episodes.filter((x) => x.n).length;
     app.innerHTML = `<img class="cy-hero" src="${epArt(e) || V27 + "Podkasty-2.webp"}" alt=""><div class="stack" style="gap:18px">${se.single ? back("#/pod", "Подкасты") : back("#/series/" + se.id, "Подкасты")}<div style="height:calc(min(100vw,520px) * .62)"></div>
@@ -2571,7 +2594,7 @@ ${b}</svg>`;
     });
     h += `</div>`;
     if (FREE.length) {
-      h += `<div class="cap" style="margin-top:10px">Вне циклов</div><p class="small" style="margin-top:-10px">${c1 ? "В любой день, без порядка." : "Откроются после цикла «" + esc(cycle.title) + "»."}</p><div class="stack" style="gap:8px">`;
+      h += `<div class="cap" style="margin-top:10px">Вне циклов</div><p class="small" style="margin-top:-10px">${!fullAcc() ? (trialAcc() && trialFreeLeft() ? "В пробный период можно выбрать одно." : "Остальные откроются с подпиской.") : c1 ? "В любой день, без порядка." : "Откроются после цикла «" + esc(cycle.title) + "»."}</p><div class="stack" style="gap:8px">`;
       FREE.forEach((f) => {
         const open = isOpen(f.id);
         const inner = `<span class="pr-i${open ? " on" : " lk"}">${open ? ICN_PLAY : f.soon ? "" : ICN_LOCK}</span><span class="t"><b>${esc(f.title)}</b><span>${esc(f.soon ? "скоро" : [f.duration ? Math.round(f.duration / 60) + " мин" : "", f.short || ""].filter(Boolean).join(" · "))}</span></span>`;
@@ -2960,7 +2983,7 @@ ${b}</svg>`;
     a.blur();
   }, { passive: true });
   // доступ (пробный / промокод / подписка) сверяется с сервером при каждом запуске
-  setTimeout(() => { if (S.profile && !S.profile.minor) syncAccess(""); }, 2500);
+  setTimeout(() => { if (S.profile && !S.profile.minor) { const was = planNow(); syncAccess("").then(() => { if (planNow() !== was && !PL && !document.querySelector("textarea:focus,input:focus")) render(); }); } }, 2500);
   // записи: при запуске и при возвращении в приложение — забрать с сервера; при сворачивании — отправить
   const pullAndPaint = () => pullState().then((changed) => { if (changed && !PL && !document.querySelector("textarea:focus,input:focus")) render(); });
   setTimeout(pullAndPaint, 600);

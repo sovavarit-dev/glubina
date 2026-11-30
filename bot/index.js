@@ -369,6 +369,7 @@ async function deleteAccount(token, bucket, user) {
   const keys = [ukey(id), skey(id)];
   for (let d = 0; d < 7; d++) keys.push("state-bak/" + id + "-" + d + ".json");
   const gid = "tg-" + crypto.createHash("sha256").update("karta:" + id).digest("hex").slice(0, 16);
+  keys.push("guide-quota/" + gid + ".json");
   const [inbox, bugs, glogs, sup] = await Promise.all(["inbox/", "bugs/", "guide-logs/" + gid + "/", "support/"].map((p) => listKeys(token, bucket, p).catch(() => [])));
   keys.push(...inbox.filter((k) => k.endsWith("-" + id + ".json")), ...bugs.filter((k) => k.includes("-" + id + ".json") || k.includes("-" + id + "-")), ...glogs);
   for (let i = 0; i < sup.length; i += 20) {
