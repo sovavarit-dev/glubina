@@ -691,18 +691,18 @@ window.startApp = function () {
     const g = (S.profile && S.profile.gender) || "n";
     setBg("ProvodnikChat-1.jpg", { top: true });
     if (!G.msgs.length && !G.mode && G.dive) return guideStart(G, "dive");
-    if (!G.msgs.length && !G.mode && !G.img && !S.guideDraft) return guidePick(G);
+    if (!G.msgs.length && !G.mode) return guidePick(G);
     const bubbles = G.msgs.map((m, i) => m.r === "u" ? `<div class="b me">${esc(m.t)}</div>` :
       `<span class="cap gcap">ИИ-проводник</span><div class="b">${gText(m.t)}</div>${m.local ? "" : m.mark ? `<span class="small" style="font-size:11px;margin:-4px 0 0 6px">${m.mark.ok ? "отмечено: хорошо" : "отмечено: не так"}</span>` : `<span class="gmk" style="display:flex;gap:14px;margin:-2px 0 0 6px;font-size:12px"><a href="#" data-ok="${i}" style="color:var(--muted)">хорошо</a><a href="#" data-no="${i}" style="color:var(--muted)">не так</a></span>`}`).join("");
     const ent = G.entries;
     app.innerHTML = `<div class="stack">
       <div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div><div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">Разговор сохраняется в Моей карте</p>
       ${G.mode ? `<button type="button" class="gmode" id="gchg">${GMODE[G.mode]}${G.msgs.length > 1 ? "" : " · сменить"}</button>` : ""}
-      <p class="small" style="font-size:12px">Тестовый режим. Если сейчас опасно — звони 112.</p></div>
+      <p class="small" style="font-size:12px">Тестовый режим. Если сейчас опасно – звони 112.</p></div>
       <div class="chat" id="gch">${bubbles}${guideBusy ? `<div class="b typing" aria-label="Проводник пишет"><i></i><i></i><i></i></div>` : ""}</div>
       ${ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
-      <div class="gdock"><textarea id="gin" class="inp" rows="2" maxlength="1500" placeholder="Напиши, что сейчас важно…" style="flex:1;resize:none;border-radius:24px"${guideBusy ? " disabled" : ""}>${esc(S.guideDraft || "")}</textarea><button class="sendb" id="gsend"${guideBusy ? " disabled" : ""} aria-label="Отправить"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1E33" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-      ${G.msgs.length ? `<div class="row" style="gap:16px;justify-content:center"><a href="#" id="gend" class="small" style="color:var(--blue)">Закончить и сохранить</a><a href="#" id="gnew" class="small">Новый разговор</a></div>` : ""}`}</div>`;
+      <div class="gdock">${G.msgs.some((m) => m.r === "u") ? `<div class="gact"><button type="button" class="gend" id="gend"${guideBusy ? " disabled" : ""}>Завершить диалог</button><a href="#" id="gnew">Новый разговор</a></div>` : ""}<textarea id="gin" class="inp" rows="2" maxlength="1500" placeholder="Напиши, что сейчас важно…" style="flex:1;resize:none;border-radius:24px"${guideBusy ? " disabled" : ""}>${esc(S.guideDraft || "")}</textarea><button class="sendb" id="gsend"${guideBusy ? " disabled" : ""} aria-label="Отправить"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1E33" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+`}</div>`;
     const ch = $("#gch"); if (ch && ch.lastElementChild && G.msgs.length > 1) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const fresh = () => { S.guide = gNew(); save(); Guide(); };
     const send = () => {
@@ -762,11 +762,13 @@ window.startApp = function () {
     const ic = (d) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F5E8D9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     app.innerHTML = `<div class="stack">
       <div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div>
-      <div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">О чем поговорим?</p></div>
-      <button type="button" class="opt gm" data-m="dream"><span class="oi">${ic('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>')}</span><span class="t"><b>Сон</b><span>Разобрать сон: образы, чувства, на что похоже в жизни</span></span>${icon.chev}</button>
-      <button type="button" class="opt gm" data-m="dive"><span class="oi">${ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>')}</span><span class="t"><b>Погружение</b><span>Вернуться к образу из пройденной практики</span></span>${icon.chev}</button>
-      <button type="button" class="opt gm" data-m="feel"><span class="oi">${ic('<path d="M3 12h4l2-5 4 10 2-5h6"/>')}</span><span class="t"><b>Переживания</b><span>Разобраться, что сейчас происходит внутри</span></span>${icon.chev}</button>
-      <p class="small center" style="font-size:12px">Разговор сохраняется в Моей карте. Если сейчас опасно — звони 112.</p></div>`;
+      <div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">О чем поговорим сегодня?</p></div>
+      <div class="gmodes">
+      <button type="button" class="gmc" data-m="feel"><span class="gmi">${ic('<path d="M3 12h4l2-5 4 10 2-5h6"/>')}</span><span class="gmt"><b>Переживания</b><span>Когда беспокоит чувство или непонятно, что с тобой происходит. Разберемся через тело и образ.</span></span></button>
+      <button type="button" class="gmc" data-m="dream"><span class="gmi">${ic('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>')}</span><span class="gmt"><b>Сон</b><span>Когда сон не отпускает. Вспомним образы и чувства и посмотрим, на что это похоже в жизни.</span></span></button>
+      <button type="button" class="gmc" data-m="dive"><span class="gmi">${ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>')}</span><span class="gmt"><b>Погружение</b><span>После практики. Вернемся к образу, который пришел, и рассмотрим его подробнее.</span></span></button>
+      </div>
+      <p class="small center" style="font-size:12px">Разговор сохраняется в Моей карте. Если сейчас опасно – звони 112.</p></div>`;
     const sheet = (title, list, onPick, emptyT, newT) => {
       const bg = document.createElement("div"); bg.className = "sheet-bg";
       bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grip"></div><span class="cap">${title}</span>

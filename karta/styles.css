@@ -1137,11 +1137,14 @@ body.lt #tabs a{color:#3F5266}body.lt #tabs a.on{color:#1F3654}
 .g-soon{font-size:14px;color:var(--caps);letter-spacing:.04em;margin:4px 0}
 .chat .b.me{background:rgba(245,238,228,.14);border:1px solid rgba(255,250,240,.3);color:var(--cream)}
 .gdock{position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:9;max-width:488px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
-.gdock::before{content:"";position:absolute;left:-16px;right:-16px;bottom:-110px;height:220px;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(15,30,51,0),rgba(15,30,51,.95) 45%,#0F1E33)}
+.gdock::before{content:"";position:absolute;left:-16px;right:-16px;bottom:-110px;height:290px;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(15,30,51,0),rgba(15,30,51,.95) 45%,#0F1E33)}
 .gdock textarea{flex:1;resize:none;border-radius:24px;min-height:52px;background:rgba(245,238,228,.12)!important}
 .gdock .sendb{width:52px;height:52px;border-radius:50%;border:0;background:var(--cream);display:flex;align-items:center;justify-content:center;flex:none}
 .gdock .sendb:disabled{opacity:.5}
-#app:has(.gdock){padding-bottom:calc(200px + env(safe-area-inset-bottom))}
+body #app:has(.gdock),body.tabs #app:has(.gdock){padding-bottom:calc(300px + env(safe-area-inset-bottom))}
+.gdock{flex-wrap:wrap}
+.gact{flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}
+.gact a{font-size:13px;color:rgba(245,232,217,.7);text-decoration:none;padding:8px 4px}
 .t-hd{transition:transform .35s ease}
 #today.hasmsg .t-hd{transform:translateY(46px)}
 .msg{background:rgba(11,23,40,.92)}
@@ -1331,3 +1334,18 @@ body.lt .lk-av{background:#1F3654;color:#F5E8D9}
 .ptabs a{border-radius:999px;background:rgba(245,232,217,.08);border:1px solid rgba(245,232,217,.22);color:var(--cream);text-decoration:none;font-weight:500}
 .ptabs a.on{background:#F5E8D9;color:#1F3654;border-color:#F5E8D9;font-weight:600}
 .tgl:disabled{opacity:.55;cursor:default}
+/* выбор режима Проводника */
+.gmodes{display:grid;gap:12px}
+.gmc{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;text-align:left;font:inherit;color:var(--cream);background:rgba(15,30,51,.62);border:1px solid rgba(245,232,217,.22);border-radius:22px;padding:18px 18px 18px 16px;cursor:pointer;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.gmc:active{transform:scale(.99)}
+.gmc:focus-visible{outline:2px solid #F5E8D9;outline-offset:2px}
+.gmi{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(245,232,217,.12);border:1px solid rgba(245,232,217,.25)}
+.gmt{display:grid;gap:6px;min-width:0}
+.gmt b{font-size:20px;font-weight:700;letter-spacing:-.01em;color:#F5E8D9}
+.gmt span{font-size:14px;line-height:1.45;color:rgba(245,232,217,.78)}
+body.lt .gmc{background:rgba(255,255,255,.78);color:#1F3654;border-color:rgba(31,54,84,.14)}
+body.lt .gmt b{color:#1F3654} body.lt .gmt span{color:#4A5E75}
+body.lt .gmi{background:rgba(31,54,84,.06);border-color:rgba(31,54,84,.16)}
+body.lt .gmi svg{stroke:#1F3654}
+.gend{font:inherit;font-size:14px;font-weight:700;color:#0F1E33;background:#F5E8D9;border:0;border-radius:999px;padding:10px 18px;cursor:pointer}
+.gend:disabled{opacity:.5}
