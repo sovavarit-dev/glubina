@@ -1027,13 +1027,14 @@ window.startApp = function () {
     const A = S.access || {}, s = A.sub, u = A.untilTs;
     if (A.plan === "basic" || A.plan === "full" || A.plan === "paid") return (TAR[A.plan] ? TAR[A.plan].t : "Подписка") + (s && s.active && s.next ? " · продлится " + dmy(s.next) : u ? " · до " + dmy(u - 86400000) : "");
     if (A.plan === "owner") return "Полный доступ · автор";
+    if (A.plan === "gift") return "Полный доступ · подарок";
     if (A.plan === "promo") return "Промокод · полный доступ до 30 декабря";
     if (A.plan === "trial") return "Пробный период" + (u ? " · до " + dmy(u) : "");
     if (A.plan === "expired") return "Доступ закончился · открыта «Моя карта»";
     return "Пробный период";
   }
   function Sub(ok) {
-    const A = S.access || {}, s = A.sub, paid = A.plan === "basic" || A.plan === "full" || A.plan === "paid" || A.plan === "owner";
+    const A = S.access || {}, s = A.sub, paid = A.plan === "basic" || A.plan === "full" || A.plan === "paid" || A.plan === "owner" || A.plan === "gift";
     const st = { tariff: A.plan === "full" ? "full" : "basic", agree: false, sure: false };
     const draw = () => {
       app.innerHTML = `<div class="stack v-pad" style="gap:18px">${back("#/me", "Личный кабинет")}

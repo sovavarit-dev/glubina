@@ -187,15 +187,18 @@ const okNonce = (n) => /^[A-Za-z0-9_-]{16,48}$/.test(String(n || ""));
 // ---------- доступ ----------
 const allowedList = () => String(process.env.ALLOWED_IDS || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
 // открытие для всех: 1 декабря 2026, 00:00 по Москве (OPEN_AT в окружении может сдвинуть дату)
-const openAt = () => new Date(process.env.OPEN_AT || "2026-12-01T00:00:00+03:00").getTime();
+const openAt = () => new Date(process.env.OPEN_AT || "2026-11-30T19:30:00+03:00").getTime();
 const isOpen = () => Date.now() >= openAt();
 const isAllowed = (id) => { const L = allowedList(); return isOpen() || !L.length || L.includes(String(id)) || String(id) === String(process.env.NASTYA_ID || ""); };
 const codes = () => String(process.env.PROMO_CODES || "").split(/[,;]/).map((s) => s.trim().toUpperCase()).filter(Boolean);
 const normCode = (v) => String(v || "").toUpperCase().replace(/\s+/g, "").replace(/^PROMO_/, "").replace(/^ГЛУБИНА/, "GLUBINA");
 const promoEnd = () => new Date((process.env.PROMO_UNTIL || "2026-12-30") + "T23:59:59+03:00").getTime();
 const ukey = (id) => "users/" + String(id).replace(/\D/g, "") + ".json";
+// подарочные коды — в закрытом хранилище promo/gift.json ({"КОД": {note}}), бессрочный полный доступ, один код — один человек
+const giftCodes = async (token, bucket) => { const g = await getObj(token, bucket, "promo/gift.json").catch(() => null); return g && typeof g === "object" ? g : {}; };
 function status(u, t) {
   t = t || Date.now();
+  if (u.gift) return { plan: "gift", until: null, code: u.gift };
   if (u.paidUntil && t < u.paidUntil) return { plan: u.tariff || "paid", until: u.paidUntil };
   if (u.promo && t < promoEnd()) return { plan: "promo", until: promoEnd(), code: u.promo };
   if (t < u.firstSeen + TRIAL_DAYS * DAY) return { plan: "trial", until: u.firstSeen + TRIAL_DAYS * DAY };
@@ -220,7 +223,12 @@ async function access(token, bucket, user, rawCode, extra) {
   }
   const code = normCode(rawCode);
   let promo = null;
-  if (code && !u.promo) {
+  const gifts = code && !u.gift ? await giftCodes(token, bucket) : {};
+  if (code && !u.gift && gifts[code]) {
+    const reg = (await getObj(token, bucket, "promo/used.json")) || {};
+    if (reg[code] && String(reg[code]) !== String(user.id)) promo = "used";
+    else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); u.gift = code; u.giftAt = t; promo = "ok"; notifyNastya(`Подарочный код ${code} применен: ${esc(user.first_name || "")} (id ${user.id}). Полный доступ без срока.`); }
+  } else if (code && !u.promo && !u.gift) {
     if (!codes().includes(code)) promo = "unknown";
     else if (t > promoEnd()) promo = "expired";
     else {
@@ -386,7 +394,7 @@ const T = {
   promoEnd: `Бесплатный период закончился. Спасибо, что декабрь прошел вместе с «Картой Глубины». Продлить доступ можно в приложении.`,
   morning: `Доброе утро. Если снился сон — запиши, пока он не растаял. Символ дня уже ждет.`,
   evening: `Как ты? Пара слов о дне — и его можно отпускать.`,
-  sub: (s) => s.plan === "trial" ? `Пробный период до ${dm(s.until)}.` : s.plan === "promo" ? `Полный доступ по промокоду до ${dm(s.until)}.` : s.plan === "expired" ? `Доступ закончился. Записи сохранены, продлить можно в приложении.` : `Подписка до ${dm(s.until)}.`,
+  sub: (s) => s.plan === "trial" ? `Пробный период до ${dm(s.until)}.` : s.plan === "promo" ? `Полный доступ по промокоду до ${dm(s.until)}.` : s.plan === "gift" ? `Полный доступ в подарок, без срока.` : s.plan === "expired" ? `Доступ закончился. Записи сохранены, продлить можно в приложении.` : `Подписка до ${dm(s.until)}.`,
 };
 
 // ---------- вебхук ----------
@@ -442,7 +450,7 @@ async function onUpdate(token, bucket, up) {
   }
   if (/^\/start\b/.test(text)) {
     const arg = text.split(/\s+/)[1] || "";
-    const code = codes().includes(normCode(arg)) ? normCode(arg) : "";
+    const code = codes().includes(normCode(arg)) || (normCode(arg) && (await giftCodes(token, bucket))[normCode(arg)]) ? normCode(arg) : "";
     // в /start ничего не регистрируем: срок пробного периода считается с первого открытия приложения
     if (code && isAllowed(from.id)) await tg("setChatMenuButton", { chat_id: from.id, menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl("?promo=" + code) } } });
     if (u0) { u0.chat = true; await putObj(token, bucket, key, u0); }
