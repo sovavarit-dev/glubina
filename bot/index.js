@@ -186,7 +186,10 @@ const okNonce = (n) => /^[A-Za-z0-9_-]{16,48}$/.test(String(n || ""));
 
 // ---------- доступ ----------
 const allowedList = () => String(process.env.ALLOWED_IDS || "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
-const isAllowed = (id) => { const L = allowedList(); return !L.length || L.includes(String(id)); };
+// открытие для всех: 1 декабря 2026, 00:00 по Москве (OPEN_AT в окружении может сдвинуть дату)
+const openAt = () => new Date(process.env.OPEN_AT || "2026-12-01T00:00:00+03:00").getTime();
+const isOpen = () => Date.now() >= openAt();
+const isAllowed = (id) => { const L = allowedList(); return isOpen() || !L.length || L.includes(String(id)) || String(id) === String(process.env.NASTYA_ID || ""); };
 const codes = () => String(process.env.PROMO_CODES || "").split(/[,;]/).map((s) => s.trim().toUpperCase()).filter(Boolean);
 const normCode = (v) => String(v || "").toUpperCase().replace(/\s+/g, "").replace(/^PROMO_/, "").replace(/^ГЛУБИНА/, "GLUBINA");
 const promoEnd = () => new Date((process.env.PROMO_UNTIL || "2026-12-30") + "T23:59:59+03:00").getTime();
@@ -202,6 +205,14 @@ function status(u, t) {
 async function access(token, bucket, user, rawCode, extra) {
   const t = Date.now();
   if (!isAllowed(user.id)) return { plan: "closed", until: null };
+  if (isAdmin(user)) { // Настя — полный доступ без промокодов и оплаты
+    let o = (await getObj(token, bucket, ukey(user.id))) || { id: user.id, firstSeen: t, sent: {} };
+    o.name = user.first_name || o.name || ""; o.lastSeen = t;
+    if (extra && okTz(extra.tz)) o.tz = extra.tz;
+    if (extra && extra.remind && typeof extra.remind === "object") { const rr = extra.remind; o.remind = { on: rr.on !== false, morning: hm(rr.morning) !== null ? rr.morning : "09:00", evening: hm(rr.evening) !== null ? rr.evening : "21:30" }; }
+    await putObj(token, bucket, ukey(user.id), o);
+    return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true };
+  }
   let u = (await getObj(token, bucket, ukey(user.id))) || { id: user.id, firstSeen: t, sent: {} };
   const code = normCode(rawCode);
   let promo = null;
@@ -429,12 +440,12 @@ async function ensureSetup() {
   const st = await setup(); setupDone = wh && st.menu; return Object.assign({ webhook: wh }, st);
 }
 async function setup() {
-  const L = allowedList();
+  const L = isOpen() ? [] : allowedList();
   // при закрытом доступе кнопка «Открыть» — только у разрешенных, у остальных — обычное меню команд
   const a = L.length ? await tg("setChatMenuButton", { menu_button: { type: "commands" } }) : await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   for (const id of L) await tg("setChatMenuButton", { chat_id: Number(id), menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "help", description: "Помощь" }] });
-  const c = await tg("setMyDescription", { description: "Погружения в образы, дневник снов и чувств, словарь символов и ИИ-проводник. Автор — юнгианский аналитик и символдраматист Настя Черемных. Первые 3 дня бесплатно." });
+  const c = await tg("setMyDescription", { description: "Погружения в образы, дневник снов и чувств, словарь символов и Проводник. Автор — юнгианский аналитик и символдраматист Настя Черемных. Первые 3 дня бесплатно." });
   return { menu: a.ok, commands: b.ok, description: c.ok };
 }
 
@@ -443,6 +454,10 @@ async function setup() {
 const lineFor = (L, part, n) => { const a = L && Array.isArray(L[part]) ? L[part].filter((x) => typeof x === "string" && x.trim()) : []; return a.length ? esc(a[n % a.length].trim()) : ""; };
 async function remind(token, bucket) {
   const t = Date.now();
+  if (isOpen()) {
+    const op = await getObj(token, bucket, "state/opened.json").catch(() => null);
+    if (!op) { const st = await setup(); if (st.menu) { await putObj(token, bucket, "state/opened.json", { at: t }); notifyNastya("Приложение открыто для всех: кнопка «Открыть» теперь у каждого в боте."); } }
+  }
   const keys = (await listKeys(token, bucket, "users/")).filter((k) => /^users\/\d+\.json$/.test(k));
   const newsKeys = (await listKeys(token, bucket, "news/n-")).filter((k) => /\.json$/.test(k)).slice(-20);
   const news = [];

@@ -630,7 +630,7 @@ window.startApp = function () {
     });
     app.querySelector("[data-reset]").onclick = () => { if (confirmReset()) { S = blank(); save(); go("#/"); render(); } };
   }
-  // ИИ-проводник (тест): чат с YandexGPT через облачную функцию. Открыт только по ключу предпросмотра и тестировщикам.
+  // Проводник (тест): чат с YandexGPT через облачную функцию. Открыт только по ключу предпросмотра и тестировщикам.
   let guideOK = null, guideBusy = false;
   // расшифровка голоса — через бота: он принимает и Telegram, и вход на сайте
   const sttApi = (audio) => fetch(window.KARTA_BOT || window.KARTA_API, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS || {}), body: JSON.stringify({ action: "stt", audio }) })
@@ -996,13 +996,14 @@ window.startApp = function () {
   function planLine() {
     const A = S.access || {}, s = A.sub, u = A.untilTs;
     if (A.plan === "basic" || A.plan === "full" || A.plan === "paid") return (TAR[A.plan] ? TAR[A.plan].t : "Подписка") + (s && s.active && s.next ? " · продлится " + dmy(s.next) : u ? " · до " + dmy(u - 86400000) : "");
+    if (A.plan === "owner") return "Полный доступ · автор";
     if (A.plan === "promo") return "Промокод · полный доступ до 30 декабря";
     if (A.plan === "trial") return "Пробный период" + (u ? " · до " + dmy(u) : "");
     if (A.plan === "expired") return "Доступ закончился · открыта «Моя карта»";
     return "Пробный период";
   }
   function Sub(ok) {
-    const A = S.access || {}, s = A.sub, paid = A.plan === "basic" || A.plan === "full" || A.plan === "paid";
+    const A = S.access || {}, s = A.sub, paid = A.plan === "basic" || A.plan === "full" || A.plan === "paid" || A.plan === "owner";
     const st = { tariff: A.plan === "full" ? "full" : "basic", agree: false, sure: false };
     const draw = () => {
       app.innerHTML = `<div class="stack v-pad" style="gap:18px">${back("#/me", "Личный кабинет")}
