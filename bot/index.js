@@ -213,7 +213,11 @@ async function access(token, bucket, user, rawCode, extra) {
     await putObj(token, bucket, ukey(user.id), o);
     return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true };
   }
-  let u = (await getObj(token, bucket, ukey(user.id))) || { id: user.id, firstSeen: t, sent: {} };
+  let u = await getObj(token, bucket, ukey(user.id));
+  if (!u) { // новый человек; если раньше удалял аккаунт — пробный период уже был
+    u = { id: user.id, firstSeen: t, sent: {} };
+    if (await getObj(token, bucket, goneKey(String(user.id).replace(/\D/g, ""))).catch(() => null)) u.firstSeen = t - TRIAL_DAYS * DAY - 60000;
+  }
   const code = normCode(rawCode);
   let promo = null;
   if (code && !u.promo) {
@@ -339,6 +343,37 @@ async function proCancel(token, bucket, user) {
   return Object.assign(status(u), { sub: subView(u) });
 }
 const subView = (u) => u && u.sub ? { active: !!u.sub.active, next: u.sub.next || null, tariff: u.tariff || null, fail: !!u.sub.failAt } : null;
+
+// ---------- удаление аккаунта по кнопке в приложении ----------
+// удаляется: профиль доступа, зашифрованные записи и их копии, разговоры с Проводником, обращения и ошибки.
+// остается: данные об оплатах (orders/ — по закону), обезличенные разговоры (guide-dataset/ — без id).
+// метка gone/<хэш id> — без имени и данных, только чтобы повторный вход не давал новый пробный период.
+const goneKey = (id) => "gone/" + crypto.createHash("sha256").update("karta-gone:" + id).digest("hex").slice(0, 24) + ".json";
+async function delObj(token, bucket, key) {
+  const r = await fetch(S3 + bucket + "/" + key, { method: "DELETE", headers: { "X-YaCloud-SubjectToken": token } });
+  if (!r.ok && r.status !== 404) throw new Error("storage_del " + r.status);
+}
+async function deleteAccount(token, bucket, user) {
+  if (isAdmin(user)) return { error: "owner" };
+  const id = String(user.id).replace(/\D/g, ""); if (!id) return { error: "bad_user" };
+  const u = await getObj(token, bucket, ukey(id));
+  if (u && u.sub && u.sub.active) { const c = await proCancel(token, bucket, user); if (c && c.error) return { error: "sub_cancel_failed" }; }
+  const keys = [ukey(id), skey(id)];
+  for (let d = 0; d < 7; d++) keys.push("state-bak/" + id + "-" + d + ".json");
+  const gid = "tg-" + crypto.createHash("sha256").update("karta:" + id).digest("hex").slice(0, 16);
+  const [inbox, bugs, glogs, sup] = await Promise.all(["inbox/", "bugs/", "guide-logs/" + gid + "/", "support/"].map((p) => listKeys(token, bucket, p).catch(() => [])));
+  keys.push(...inbox.filter((k) => k.endsWith("-" + id + ".json")), ...bugs.filter((k) => k.includes("-" + id + ".json") || k.includes("-" + id + "-")), ...glogs);
+  for (let i = 0; i < sup.length; i += 20) {
+    const got = await Promise.all(sup.slice(i, i + 20).map((k) => getObj(token, bucket, k).then((x) => (x && String(x.user) === id ? k : null)).catch(() => null)));
+    keys.push(...got.filter(Boolean));
+  }
+  const reg = await getObj(token, bucket, "promo/used.json").catch(() => null);
+  if (reg) { let ch = false; for (const c in reg) if (String(reg[c]) === id) { reg[c] = "deleted"; ch = true; } if (ch) await putObj(token, bucket, "promo/used.json", reg); }
+  await putObj(token, bucket, goneKey(id), { trial: true, at: Date.now() });
+  for (let i = 0; i < keys.length; i += 20) await Promise.all(keys.slice(i, i + 20).map((k) => delObj(token, bucket, k)));
+  if (process.env.NASTYA_ID) await send(process.env.NASTYA_ID, `Человек удалил аккаунт: ${esc(user.first_name || "")} (id ${id}). Его записи, разговоры и обращения стерты.`).catch(() => {});
+  return { ok: true, removed: keys.length };
+}
 
 // ---------- тексты бота ----------
 const T = {
@@ -587,6 +622,10 @@ module.exports.handler = async function (event, context) {
   }
   if (b.action === "pay_link") return reply(200, await payLink(token, bucket, user, b.tariff), origin);
   if (b.action === "cancel_sub") return reply(200, await proCancel(token, bucket, user), origin);
+  if (b.action === "delete_account") {
+    try { return reply(200, await deleteAccount(token, bucket, user), origin); }
+    catch (e) { console.log("delete", String(e).slice(0, 200)); return reply(502, { error: "storage" }, origin); }
+  }
   // контент для сайта (в Telegram его отдает karta-api)
   if (b.action === "content") {
     try {

@@ -20,7 +20,8 @@ window.startApp = function () {
   const save = () => { S._at = Date.now(); keep(); syncSoon(); };
   let syncT = null, syncBusy = false;
   const canPull = () => !!(window.KARTA_BOT && window.KARTA_HEADERS && (window.KARTA_HEADERS["X-Telegram-Init-Data"] || window.KARTA_HEADERS["X-Session"]));
-  const canSync = () => canPull() && !!S.profile; // пустое состояние нового устройства на сервер не отправляем
+  let gone = false; // аккаунт удален: больше ничего не отправляем на сервер
+  const canSync = () => !gone && canPull() && !!S.profile; // пустое состояние нового устройства на сервер не отправляем
   const forServer = () => { const o = {}; for (const k in S) if (!LOCAL_ONLY.includes(k)) o[k] = S[k]; return o; };
   const syncSoon = () => { clearTimeout(syncT); syncT = setTimeout(pushState, 4000); };
   function pushState(beacon) {
@@ -606,10 +607,10 @@ window.startApp = function () {
       <a class="link-row" href="#/bug">Сообщить об ошибке ${icon.chev}</a>
       <a class="link-row" href="#/export">Собрать наблюдения для своего психолога ${icon.chev}</a>
       <a class="link-row" href="#/policy/privacy">Политика конфиденциальности ${icon.chev}</a>
-      <div class="demo stack" style="gap:10px">
-        <div class="small">Демо-режим: перемотка времени, чтобы проверить таймеры (8 и 48 часов)</div>
+      ${S.access && S.access.admin ? `<div class="demo stack" style="gap:10px">
+        <div class="small">Демо-режим (видишь только ты): перемотка времени, чтобы проверить таймеры (8 и 48 часов)</div>
         <div class="chips"><button class="chip" data-shift="8">+8 часов</button><button class="chip" data-shift="48">+48 часов</button><button class="chip" data-shift="200">пройти все циклы</button><button class="chip" data-reset="1">Начать заново</button></div>
-      </div></div>`;
+      </div>` : `<a class="pr-link" href="#/delete" style="align-self:center;margin-top:18px;font-size:13px;color:var(--muted2)">Удалить аккаунт</a>`}</div>`;
     const push = () => { clearTimeout(Me.t); Me.t = setTimeout(() => syncAccess(""), 800); }; // время напоминаний — боту
     $("#ron").onclick = () => { if (trial) return; R.on = !R.on; save(); push(); Me(); };
     $("#avf").onchange = (e) => { const x = e.target.files && e.target.files[0]; if (!x) return; shrinkImg(x, 256, true).then((d) => { S.profile.avatar = d; save(); Me(); }).catch(() => toast("Не получилось открыть фото")); };
@@ -628,7 +629,36 @@ window.startApp = function () {
       if (hrs === 200) { let t = now() - 400 * H; ALLP.forEach((p) => { if (!p.soon && !counted(p.id)) { S.listens[p.id] = t; t += 50 * H; } }); save(); toast("Все практики отмечены пройденными"); return Me(); }
       S.shift = (S.shift || 0) + hrs * H; save(); toast("Время сдвинуто на +" + hrs + " ч");
     });
-    app.querySelector("[data-reset]").onclick = () => { if (confirmReset()) { S = blank(); save(); go("#/"); render(); } };
+    const rst = app.querySelector("[data-reset]"); if (rst) rst.onclick = () => { if (confirmReset()) { S = blank(); save(); go("#/"); render(); } };
+  }
+  // удаление аккаунта: два шага подтверждения, потом сервер стирает все, а приложение — копию на телефоне
+  function DeleteAcc() {
+    const A = S.access || {}, paidSub = A.sub && A.sub.active;
+    let sure = false, busy = false;
+    const draw = (err) => {
+      app.innerHTML = `<div class="stack v-pad" style="gap:18px">${back("#/me", "Личный кабинет")}
+        <div class="scr-h"><div class="cap">Аккаунт</div><h1>Удалить аккаунт</h1></div>
+        <div class="card stack" style="gap:8px"><b>Что сотрется</b><span class="small">Профиль, сны, заметки, интеграции, дневник, Моя карта, разговоры с Проводником, вопросы Насте и сообщения об ошибках. С этого телефона и с сервера. Вернуть их будет нельзя.</span></div>
+        ${paidSub ? `<div class="card small">Автопродление подписки отключится, оплаченные дни пропадут.</div>` : ""}
+        <span class="small">Данные об оплатах остаются: их нужно хранить по закону. Если захочешь сохранить записи, сначала выгрузи их: Личный кабинет → «Собрать наблюдения для своего психолога».</span>
+        ${err ? `<div class="card small">${esc(err)}</div>` : ""}
+        <button class="btn" id="del"${busy ? " disabled" : ""}>${busy ? "Удаляю…" : sure ? "Точно удалить? Это нельзя отменить" : "Удалить аккаунт"}</button>
+      </div>`;
+      $("#del").onclick = () => {
+        if (busy) return; if (!sure) { sure = true; return draw(); }
+        if (!canPull()) return draw("Удалить можно из приложения в Telegram или после входа на сайте.");
+        busy = true; draw();
+        botCall({ action: "delete_account" }).then((j) => {
+          if (!j || !j.ok) { busy = false; sure = false; return draw(j && j.error === "sub_cancel_failed" ? "Не получилось отключить автопродление, поэтому аккаунт пока не удален. Настя уже знает и поможет." : "Не получилось удалить. Попробуй еще раз или напиши Насте в бот."); }
+          gone = true; clearTimeout(syncT);
+          try { Object.keys(localStorage).filter((k) => /^karta/i.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+          const g = S.profile && S.profile.gender; S = blank(); haptic(); paintTabs(-1);
+          app.innerHTML = `<div class="stack" style="padding-top:48px;text-align:center;align-items:center;gap:14px"><h1>Аккаунт удален</h1><p class="lead">Записи стерты с телефона и с сервера. Спасибо, что ${g === "m" ? "был" : g === "f" ? "была" : "был(а)"} на Глубине.</p>${inTG() ? `<button class="btn" id="cls">Закрыть</button>` : ""}</div>`;
+          const cls = $("#cls"); if (cls) cls.onclick = () => { try { tg.close(); } catch (e) {} };
+        });
+      };
+    };
+    draw();
   }
   // Проводник (тест): чат с YandexGPT через облачную функцию. Открыт только по ключу предпросмотра и тестировщикам.
   let guideOK = null, guideBusy = false;
@@ -2834,7 +2864,7 @@ ${b}</svg>`;
     document.querySelectorAll(".sheet-bg").forEach((x) => x.remove());
     window.scrollTo(0, 0);
     // нижнее меню — на всех экранах, кроме погружения и опроса после него (и знакомства)
-    const LIBR = ["lib", "dives", "journal", "integr", "after", "dict", "dsec", "sym", "pick", "tarot", "arc", "music", "cycle", "pod", "series", "ep", "prep"], NOTR = ["notes", "me", "sub", "bug", "inbox", "svodka", "sovp", "free", "export", "img", "deepv", "talk"];
+    const LIBR = ["lib", "dives", "journal", "integr", "after", "dict", "dsec", "sym", "pick", "tarot", "arc", "music", "cycle", "pod", "series", "ep", "prep"], NOTR = ["notes", "me", "delete", "sub", "bug", "inbox", "svodka", "sovp", "free", "export", "img", "deepv", "talk"];
     const top = !r || r === "lib" || r === "guide" || r === "notes";
     const tabI = ["player", "hello", "adult", "access"].includes(r) ? -1 : r === "guide" ? 2 : LIBR.includes(r) ? 1 : NOTR.includes(r) && !(r === "free" && !id) ? 3 : 0;
     if (tg && tg.BackButton) { top ? tg.BackButton.hide() : tg.BackButton.show(); }
@@ -2877,6 +2907,7 @@ ${b}</svg>`;
       case "bug": return Bug();
       case "inbox": return Inbox(id);
       case "me": return Me();
+      case "delete": return DeleteAcc();
       case "sub": return Sub(parts[1] === "ok");
       case "guide": return Guide();
       case "export": return Export(id);
