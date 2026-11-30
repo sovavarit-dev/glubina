@@ -643,7 +643,7 @@ window.startApp = function () {
     const out = [];
     if (G.mode) out.push("Режим разговора, выбранный человеком: " + GMODE[G.mode] + ".");
     if (G.dream) out.push("Сон, который человек выбрал для разговора: " + G.dream.slice(0, 900));
-    const diveLine = (p) => { const n = S.notes[p.id] || {}; return "Погружение «" + p.title + "»" + ((p.images || []).length ? " (образы практики: " + p.images.join(", ") + ")" : "") + (n.image ? ". Заметка человека: " + n.image : "") + ((n.feelings || []).length ? ". Чувства: " + n.feelings.join(", ") : ""); };
+    const diveLine = (p) => { const n = S.notes[p.id] || {}; return "Погружение «" + p.title + "»" + ((p.images || []).length ? " (образы практики: " + p.images.join(", ") + ")" : "") + (n.image ? ". Заметка человека: " + n.image : "") + ((n.feelings || []).length ? ". Чувства: " + n.feelings.join(", ") : "") + (S.integr[p.id] && S.integr[p.id].answers && Object.keys(S.integr[p.id].answers).length ? ". Интеграция (ответы человека): " + Object.values(S.integr[p.id].answers).join(" / ").slice(0, 700) : ""); };
     if (G.dive) { const p = prac(G.dive); if (p) out.push(diveLine(p)); }
     else ALLP.filter((p) => S.notes[p.id] && S.notes[p.id].image).sort((a, b) => (S.notes[b.id].savedAt || 0) - (S.notes[a.id].savedAt || 0)).slice(0, 2).forEach((p) => out.push(diveLine(p)));
     const text = G.msgs.filter((m) => m.r === "u").map((m) => m.t).join(" ").toLowerCase().replace(/ё/g, "е");
@@ -693,14 +693,14 @@ window.startApp = function () {
     if (!G.msgs.length && !G.mode && G.dive) return guideStart(G, "dive");
     if (!G.msgs.length && !G.mode) return guidePick(G);
     const bubbles = G.msgs.map((m, i) => m.r === "u" ? `<div class="b me">${esc(m.t)}</div>` :
-      `<span class="cap gcap">ИИ-проводник</span><div class="b">${gText(m.t)}</div>${m.local ? "" : m.mark ? `<span class="small" style="font-size:11px;margin:-4px 0 0 6px">${m.mark.ok ? "отмечено: хорошо" : "отмечено: не так"}</span>` : `<span class="gmk" style="display:flex;gap:14px;margin:-2px 0 0 6px;font-size:12px"><a href="#" data-ok="${i}" style="color:var(--muted)">хорошо</a><a href="#" data-no="${i}" style="color:var(--muted)">не так</a></span>`}`).join("");
+      `<span class="cap gcap">Проводник</span><div class="b">${gText(m.t)}</div>${m.local ? "" : m.mark ? `<span class="small" style="font-size:11px;margin:-4px 0 0 6px">${m.mark.ok ? "отмечено: хорошо" : "отмечено: не так"}</span>` : `<span class="gmk" style="display:flex;gap:14px;margin:-2px 0 0 6px;font-size:12px"><a href="#" data-ok="${i}" style="color:var(--muted)">хорошо</a><a href="#" data-no="${i}" style="color:var(--muted)">не так</a></span>`}`).join("");
     const ent = G.entries;
     app.innerHTML = `<div class="stack">
       <div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div><div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">Разговор сохраняется в Моей карте</p>
       ${G.mode ? `<button type="button" class="gmode" id="gchg">${GMODE[G.mode]}${G.msgs.length > 1 ? "" : " · сменить"}</button>` : ""}
       <p class="small" style="font-size:12px">Тестовый режим. Если сейчас опасно – звони 112.</p></div>
       <div class="chat" id="gch">${bubbles}${guideBusy ? `<div class="b typing" aria-label="Проводник пишет"><i></i><i></i><i></i></div>` : ""}</div>
-      ${ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
+      ${G.wait ? `<div class="stack" style="gap:10px"><a class="btn" href="#/after/${G.wait}">Записать, что пришло сразу после</a><button type="button" class="btn ghost" id="gwnew">Выбрать другой разговор</button></div>` : ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
       <div class="gdock">${G.msgs.some((m) => m.r === "u") ? `<div class="gact"><button type="button" class="gend" id="gend"${guideBusy ? " disabled" : ""}>Завершить диалог</button><a href="#" id="gnew">Новый разговор</a></div>` : ""}<textarea id="gin" class="inp" rows="2" maxlength="1500" placeholder="Напиши, что сейчас важно…" style="flex:1;resize:none;border-radius:24px"${guideBusy ? " disabled" : ""}>${esc(S.guideDraft || "")}</textarea><button class="sendb" id="gsend"${guideBusy ? " disabled" : ""} aria-label="Отправить"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1E33" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
 `}</div>`;
     const ch = $("#gch"); if (ch && ch.lastElementChild && G.msgs.length > 1) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -708,6 +708,20 @@ window.startApp = function () {
     const send = () => {
       const inp = $("#gin"), t = inp ? inp.value.trim() : "";
       if (!t || guideBusy) return;
+      if (G.integ) {
+        const I = G.integ, prev = (S.integr[I.id] && S.integr[I.id].answers) || {};
+        G.msgs.push({ r: "u", t }); I.answers[I.steps[I.i].k] = t; I.i++; S.guideDraft = "";
+        if (I.i < I.steps.length) {
+          S.integr[I.id] = Object.assign(S.integr[I.id] || {}, { answers: Object.assign({}, prev, I.answers) });
+          G.msgs.push({ r: "a", t: I.steps[I.i].t, local: true });
+        } else {
+          S.integr[I.id] = { answers: Object.assign({}, prev, I.answers), done: true, at: now(), by: "guide" };
+          G.integ = null;
+          G.open = "Ответы сохранены в интеграции – их можно открыть в «Моих погружениях». Теперь вернемся к самому погружению. Какой образ из него помнится сейчас ярче всего?";
+          G.msgs.push({ r: "a", t: G.open, local: true }); haptic();
+        }
+        G.last = Date.now(); save(); return Guide();
+      }
       // «соедини огонь с башней» — линия между образами в «Моей карте»
       const rn = renReq(t);
       if (rn && rn[0] !== rn[1]) { renameImg(rn[0], rn[1]); toast("В «Моей карте»: " + rn[0] + " → " + rn[1]); }
@@ -722,6 +736,7 @@ window.startApp = function () {
       });
     };
     if ($("#gsend")) { $("#gsend").onclick = send; $("#gin").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }; }
+    if ($("#gwnew")) $("#gwnew").onclick = fresh;
     if ($("#gchg")) $("#gchg").onclick = () => { if (G.msgs.length > 1) return; S.guide = gNew(); save(); Guide(); };
     if ($("#gnew")) $("#gnew").onclick = (e) => { e.preventDefault(); fresh(); };
     if ($("#gnew2")) $("#gnew2").onclick = fresh;
@@ -752,9 +767,33 @@ window.startApp = function () {
     dive: (p) => p ? "Вернемся в погружение «" + p.title + "». Какой образ из него помнится сейчас ярче всего?" : "Какое погружение хочется обсудить? Расскажи, что в нем было: образ, место, чувство.",
     feel: () => "Что сейчас происходит внутри? Можно одним словом или так, как получается.",
   };
+  // вопросы интеграции по шагам — Проводник задает их сам, если интеграция открыта, но не заполнена
+  function integSteps(p) {
+    const I = p.integration, st = [];
+    (I.questions || []).forEach((q, i) => st.push({ k: "q" + i, t: gw(q.t) + (q.d ? "\n" + gw(q.d) : "") }));
+    if (I.minute) st.push({ k: "minute", t: gw(I.minute.intro) + "\n" + gw(I.minute.q) });
+    (I.forks || []).forEach((f, i) => st.push({ k: "fork" + i, t: (f.intro ? gw(f.intro) + "\n" : "") + gw(f.q) }));
+    return st;
+  }
   function guideStart(G, mode, extra) {
     G.mode = mode; Object.assign(G, extra || {});
     const p = G.dive ? prac(G.dive) : null;
+    if (mode === "dive" && p && hasInt(p) && !integrDone(p.id)) {
+      S.guideDraft = "";
+      if (!integrOpen(p.id)) {
+        const at = integrAt(p.id);
+        G.wait = p.id;
+        G.msgs.push({ r: "a", t: "Погружению нужно время, чтобы улечься внутри. Интеграция откроется " + (at ? fmtWhen(at) : "через 8 часов после прослушивания") + " – после нее обсудим, что пришло. Так это пройдет бережнее для тебя.\n\nА пока можно просто побыть с этим или записать то, что пришло сразу после погружения.", local: true });
+        G.last = Date.now(); save(); return Guide();
+      }
+      const steps = integSteps(p);
+      if (steps.length) {
+        G.integ = { id: p.id, i: 0, steps, answers: {} };
+        const lead = p.integration.lead ? gw(p.integration.lead) + "\n\n" : "";
+        G.msgs.push({ r: "a", t: "Прежде чем разбирать погружение «" + p.title + "», вернемся к интеграции. Ответы сохранятся в нее.\n\n" + lead + steps[0].t, local: true });
+        G.last = Date.now(); save(); return Guide();
+      }
+    }
     G.open = GOPEN[mode](mode === "dive" ? p : G.dream);
     G.msgs.push({ r: "a", t: G.open, local: true }); G.last = Date.now(); save(); Guide();
   }
