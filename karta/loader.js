@@ -70,7 +70,8 @@
   async function withContent(load) {
     const saved = await cdb();
     if (saved && saved.cycles) {
-      window.CONTENT = saved; window.startApp();
+      window.CONTENT = saved;
+      try { window.startApp(); } catch (e) { cdb(1, null); window.KARTA_ERR && window.KARTA_ERR(e); return; } // копия испорчена – стираем
       try { const j = await load(60000); if (j && j !== "stop" && j.cycles) cdb(1, j); } catch (e) {}
       return;
     }
