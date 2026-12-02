@@ -996,6 +996,14 @@ window.startApp = function () {
         S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin }; keep(); return j;
       }).catch(local);
   }
+  // применить код (подарок или промокод) уже после знакомства: из ссылки бота или вручную в «Подписке»
+  function applyCode(code) {
+    return syncAccess(code).then((r) => {
+      const p = r && r.promo;
+      toast(p === "ok" ? "Код принят: " + planLine() : p === "used" ? "Этот код уже использован" : p === "expired" ? "Срок этого кода закончился" : p === "unknown" ? "Такого кода нет" : fullAcc() ? planLine() : "Не получилось проверить код, попробуй позже");
+      save(); return r;
+    });
+  }
   // «glubina 12» и «ГЛУБИНА12» — одно и то же; есть ли такой код и не использован ли он — решает сервер (список кодов в открытом коде не хранится)
   const normCode = (v) => { const t = String(v || "").toUpperCase().replace(/\s+/g, "").replace(/^ГЛУБИНА/, "GLUBINA"); if (!t) return ""; return /^[A-Z0-9]{4,16}$/.test(t) ? t : null; };
   function Know() {
@@ -1004,7 +1012,7 @@ window.startApp = function () {
     const st = { gender: "", why: [] };
     app.innerHTML = `<div class="stack v-pad" style="gap:22px">
       <div class="scr-h"><div class="cap">Знакомство</div><h1>Давай познакомимся</h1><p>Так Проводник и приложение будут обращаться к тебе</p></div>
-      ${linkCode ? `<div class="pr-ok"><span class="pr-ok-i">✓</span><span><b>Промокод принят</b><span>Полный доступ до 30 декабря</span></span></div>` : ""}
+      ${linkCode ? `<div class="pr-ok"><span class="pr-ok-i">✓</span><span><b>Код из ссылки</b><span>Проверю и применю, когда закончим знакомство</span></span></div>` : ""}
       <div class="v-panel stack" style="gap:16px">
         <label class="q"><b>Как тебя зовут?</b><input class="inp" id="nm" type="text" maxlength="40" autocomplete="given-name" value="${esc(u.first_name || "")}" placeholder="Имя"></label>
         <div class="stack" style="gap:8px"><b class="qb">Как к тебе обращаться?</b><div class="seg2b" id="gd"><button type="button" data-g="f">Ты пришла</button><button type="button" data-g="m">Ты пришел</button></div></div>
@@ -1074,6 +1082,7 @@ window.startApp = function () {
           : (paid && s && s.active ? "" : `<div class="stack" style="gap:10px">${Object.entries(TAR).map(([k, x]) => `<button type="button" class="card tar${st.tariff === k ? " on" : ""}" data-tar="${k}" style="text-align:left;gap:6px"><div class="row" style="justify-content:space-between"><b>${x.t}</b><b style="white-space:nowrap">${x.p.toLocaleString("ru-RU")} ₽<span class="small" style="font-weight:400"> / мес</span></b></div><span class="small">${x.f.join(" · ")}</span></button>`).join("")}</div>
             <label class="consent"><input type="checkbox" id="agr"${st.agree ? " checked" : ""}><span>Соглашаюсь на ежемесячное автоматическое списание ${TAR[st.tariff].p.toLocaleString("ru-RU")} ₽${window.KARTA_OFFER ? ` и с <a href="${esc(window.KARTA_OFFER)}" target="_blank" style="text-decoration:underline">условиями оферты</a>` : ""}. Отменить продление можно здесь в любой момент, за 3 дня до списания придет напоминание.</span></label>
             <button class="btn" id="pay"${st.agree ? "" : " disabled"}>Перейти к оплате</button>`)}
+        ${fullAcc() ? "" : `<div class="card stack" style="gap:10px"><b>Есть подарочный код или промокод?</b><div class="row" style="gap:8px"><input class="inp" id="gcode" type="text" maxlength="20" placeholder="Например GLUBINA..." autocapitalize="characters" style="flex:1;text-transform:uppercase"><button type="button" class="pill" id="gcok">Применить</button></div></div>`}
         ${s && s.active ? `<button type="button" class="pr-link" id="stop" style="align-self:center">${st.sure ? "Точно отменить? Доступ сохранится до " + esc(A.untilTs ? dmy(A.untilTs - 86400000) : "конца оплаченного месяца") : "Отменить продление"}</button>` : ""}
       </div>`;
       app.querySelectorAll("[data-tar]").forEach((b) => b.onclick = () => { st.tariff = b.dataset.tar; draw(); });
@@ -1081,6 +1090,10 @@ window.startApp = function () {
       const pay = $("#pay"); if (pay) pay.onclick = () => {
         if (!st.agree) return; pay.disabled = true; pay.textContent = "Открываю оплату…";
         botCall({ action: "pay_link", tariff: st.tariff }).then((j) => { if (j && j.url) location.href = j.url; else { toast(j && j.error === "not_ready" ? "Оплата скоро подключится" : "Не получилось открыть оплату"); pay.disabled = false; pay.textContent = "Перейти к оплате"; } });
+      };
+      const gok = $("#gcok"); if (gok) gok.onclick = () => {
+        const c = normCode($("#gcode").value); if (!c) return toast("Проверь код");
+        gok.disabled = true; applyCode(c).then(() => { gok.disabled = false; if (fullAcc()) Sub(); });
       };
       const cpy = $("#cpy"); if (cpy) cpy.onclick = () => { try { navigator.clipboard.writeText("https://kartaglubiny.ru"); toast("Адрес скопирован"); } catch (e) { toast("kartaglubiny.ru"); } };
       const stop = $("#stop"); if (stop) stop.onclick = () => {
@@ -2998,7 +3011,7 @@ ${b}</svg>`;
     a.blur();
   }, { passive: true });
   // доступ (пробный / промокод / подписка) сверяется с сервером при каждом запуске
-  setTimeout(() => { if (S.profile && !S.profile.minor) { const was = planNow(); syncAccess("").then(() => { if (planNow() !== was && !PL && !document.querySelector("textarea:focus,input:focus")) render(); }); } }, 2500);
+  setTimeout(() => { if (S.profile && !S.profile.minor) { const was = planNow(), lc = promoFromLink(); (lc && !fullAcc() && S._codeTried !== lc ? (S._codeTried = lc, applyCode(lc)) : syncAccess("")).then(() => { if (planNow() !== was && !PL && !document.querySelector("textarea:focus,input:focus")) render(); }); } }, 2500);
   // записи: при запуске и при возвращении в приложение — забрать с сервера; при сворачивании — отправить
   const pullAndPaint = () => pullState().then((changed) => { if (changed && !PL && !document.querySelector("textarea:focus,input:focus")) render(); });
   setTimeout(pullAndPaint, 600);

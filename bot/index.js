@@ -426,7 +426,7 @@ async function onUpdate(token, bucket, up) {
     if (!okNonce(nonce) || !isAllowed(cq.from.id)) return tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Вход пока закрыт" });
     await putObj(token, bucket, "login/" + nonce + ".json", { id: cq.from.id, name: cq.from.first_name || "", at: Date.now() });
     const lc = await newLoginCode(token, bucket, cq.from);
-    return tg("editMessageText", { chat_id: msg.chat && msg.chat.id, message_id: msg.message_id, parse_mode: "HTML", text: `Готово. Вернись на сайт – вход выполнится сам.\n\nЕсли не получилось, введи на сайте код: <code>${lc}</code>\n(нажми на код, чтобы скопировать; действует 10 минут, никому его не передавай)`, reply_markup: { inline_keyboard: [] } });
+    return tg("editMessageText", { chat_id: msg.chat && msg.chat.id, message_id: msg.message_id, parse_mode: "HTML", text: `Готово. Вернись на сайт – вход выполнится сам.\n\nЕсли не получилось, введи на сайте код: <code>${lc}</code>\nДействует 10 минут, никому его не передавай.`, reply_markup: { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] } });
   }
   const m = up.message; if (!m || !m.chat || m.chat.type !== "private" || !m.from) return;
   const text = String(m.text || "").trim(), from = m.from;
@@ -460,7 +460,7 @@ async function onUpdate(token, bucket, up) {
   if (/^\/vhod\b/.test(text) || /^\/start\s+vhod\b/.test(text) || text === "Вход на сайте") {
     if (!isAllowed(from.id)) return send(m.chat.id, "Вход на сайте пока закрыт.", KB);
     const lc = await newLoginCode(token, bucket, from);
-    return send(m.chat.id, `Код для входа на сайте kartaglubiny.ru:\n\n<code>${lc}</code>\n\nНажми на код, чтобы скопировать, и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, KB);
+    return send(m.chat.id, `Код для входа на сайте kartaglubiny.ru:\n\n<code>${lc}</code>\n\nНажми «Скопировать код» и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] });
   }
   if (/^\/start\s+login_/.test(text)) {
     const nonce = text.split(/\s+/)[1].slice(6);
