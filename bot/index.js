@@ -476,7 +476,7 @@ async function onUpdate(token, bucket, up) {
     if (process.env.NASTYA_ID && text && !/^\//.test(text)) { const r = await tg("forwardMessage", { chat_id: process.env.NASTYA_ID, from_chat_id: m.chat.id, message_id: m.message_id }); const ib = await inboxSave(token, bucket, from, text); if (r && r.ok) { await putObj(token, bucket, "support/" + r.result.message_id + ".json", { user: from.id, at: Date.now(), inbox: ib }); } return send(m.chat.id, T.got); }
     return;
   }
-  if (/^\/max\b/.test(text)) {
+  if (/^\/max\b/.test(text) || /^\/start\s+max\b/.test(text)) {
     let c = ""; const rnd = crypto.randomBytes(8); for (let i = 0; i < 8; i++) c += CODE_ABC[rnd[i] % CODE_ABC.length];
     await putObj(token, bucket, "maxlink/" + c + ".json", { tg: from.id, at: Date.now() });
     const lc = c.slice(0, 4) + "-" + c.slice(4);
@@ -559,7 +559,7 @@ const isMaxOnly = (id) => Number(id) >= MAXBASE;
 async function maxApi(method, path, query, body) {
   if (!maxOn()) return { ok: false, description: "no_max_token" };
   const qs2 = query ? "?" + Object.entries(query).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&") : "";
-  for (const host of [process.env.MAX_API || "https://platform-api2.max.ru", "https://platform-api.max.ru"]) {
+  for (const host of [process.env.MAX_API || "https://platform-api.max.ru", "https://platform-api2.max.ru"]) {
     try {
       const r = await fetch(host + path + qs2, { method, headers: { Authorization: process.env.MAX_TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(6000) });
       if (r.status === 404 || r.status === 421) continue;
@@ -659,7 +659,7 @@ async function onMaxUpdate(token, bucket, up) {
     const cb = up.callback, mu = cb.user || {};
     await maxApi("POST", "/answers", { callback_id: cb.callback_id }, { notification: "Секунду…" });
     if (cb.payload === "vhod") return maxCode(token, bucket, mu);
-    if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. В Telegram открой бота @karta_glubini_bot и отправь /max\n2. Он пришлет код – отправь этот код сюда.", null, { open: false });
+    if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. Нажми кнопку ниже – откроется наш бот в Telegram и сразу пришлет код.\n2. Скопируй код и отправь его сюда.", { inline_keyboard: [[{ text: "Получить код в Telegram", url: "https://t.me/karta_glubini_bot?start=max" }]] }, { open: false });
     return null;
   }
   if (type !== "message_created" || !up.message) return null;
@@ -682,10 +682,12 @@ async function maxSetup(token, bucket) {
   if (!maxOn() || !process.env.SELF_URL) return { max: "off" };
   const th = crypto.createHash("sha256").update(process.env.MAX_TOKEN).digest("hex").slice(0, 12);
   const st = await getObj(token, bucket, "state/max-sub.json").catch(() => null);
+  if (st && st.th === th && !st.cmd) { const c = await maxApi("PATCH", "/me", null, { commands: [{ name: "start", description: "Начать" }, { name: "vhod", description: "Код для входа на сайт" }] }); if (c.ok) await putObj(token, bucket, "state/max-sub.json", Object.assign(st, { cmd: 1 })); }
   if (st && st.th === th) { const sub = await maxApi("GET", "/subscriptions"); console.log("max subs", JSON.stringify((sub.subscriptions || []).map((x) => [String(x.url).replace(/\?.*$/, "?…"), x.update_types]))); return { max: "ok" }; }
   const url = process.env.SELF_URL + (process.env.SELF_URL.includes("?") ? "&" : "?") + "max=1";
   const r = await maxApi("POST", "/subscriptions", null, { url, secret: maxSecret(), update_types: ["bot_started", "message_created", "message_callback"] });
   if (r.ok && r.success !== false) { await putObj(token, bucket, "state/max-sub.json", { th, at: Date.now() }); notifyNastya("Бот в MAX подключен: вебхук настроен."); }
+  await maxApi("PATCH", "/me", null, { commands: [{ name: "start", description: "Начать" }, { name: "vhod", description: "Код для входа на сайт" }] });
   return { max: r.ok ? "subscribed" : "fail: " + r.description };
 }
 
