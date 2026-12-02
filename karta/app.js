@@ -136,6 +136,13 @@ window.startApp = function () {
   const fullAcc = () => promoOpen() || ["basic", "full", "paid", "owner", "gift"].includes(planNow());
   const trialAcc = () => planNow() === "trial" && !(S.access && S.access.untilTs && Date.now() > S.access.untilTs);
   const askAcc = () => promoOpen() || ["full", "paid", "owner", "gift"].includes(planNow());
+  const accEnded = () => !fullAcc() && !trialAcc(); // пробный период закончился, подписки нет
+  // экран-замок после окончания доступа (музыка, словарь)
+  function SubLock(title) {
+    app.innerHTML = `<div class="stack v-pad" style="gap:18px">${back("#/", "Сегодня")}
+      <div class="scr-h"><h1>${esc(title)}</h1></div>
+      <div class="card stack" style="gap:10px"><b>Откроется с подпиской</b><span class="small">Пробный период закончился. Твои записи и Моя карта остаются с тобой.</span><a class="btn" href="#/sub">Подписка</a></div></div>`;
+  }
   const trialFreeLeft = () => !FREE.some((f) => counted(f.id));
   const subLocked = (p) => !!p && !p.soon && !fullAcc() && !counted(p.id) && !(trialAcc() && (p._free ? trialFreeLeft() : p._ci === 0 && p._i === 0));
   const isOpen = (id) => { const p = prac(id); if (subLocked(p)) return false; if (promoOpen() && p && !p.soon) return true; if (trialAcc() && p && p._free && !p.soon) return true; return !!counted(id) || (unlockAt(id) !== null && now() >= unlockAt(id)); };
@@ -741,7 +748,7 @@ window.startApp = function () {
     app.innerHTML = `<div class="stack">
       <div class="toppad" style="height:calc(min(100vw,520px) * .64)"></div><div class="scr-h"><div class="cap">Капитанская рубка</div><h1>Проводник</h1><p class="g-sub">Разговор сохраняется в Моей карте</p>
       ${G.mode ? `<button type="button" class="gmode" id="gchg">${GMODE[G.mode]}${G.msgs.length > 1 ? "" : " · сменить"}</button>` : ""}
-      <p class="small" style="font-size:12px">${guideAcc && guideAcc.plan === "trial" && guideAcc.left > 0 ? "Пробный период: осталось ответов – " + guideAcc.left + " из 5. " : ""}Тестовый режим. Если сейчас опасно – звони 112.</p></div>
+      <p class="small" style="font-size:12px">${guideAcc && guideAcc.plan === "trial" && guideAcc.left > 0 ? "Пробный период: осталось ответов – " + guideAcc.left + " из 5. " : ""}Если сейчас опасно – звони 112.</p></div>
       <div class="chat" id="gch">${bubbles}${guideBusy ? `<div class="b typing" aria-label="Проводник пишет"><i></i><i></i><i></i></div>` : ""}</div>
       ${guideShut() && !ent ? guideLockCard() : G.wait ? `<div class="stack" style="gap:10px"><a class="btn" href="#/after/${G.wait}">Записать, что пришло сразу после</a><button type="button" class="btn ghost" id="gwnew">Выбрать другой разговор</button></div>` : ent ? `<div class="card" style="gap:10px"><b>Записи из разговора</b>${G.keys && G.keys.length ? `<span class="small">В «Мою карту» добавлены образы: ${G.keys.map((k) => `<a href="${imgHref(k)}" style="color:var(--blue)">${esc(k)}</a>`).join(", ")}</span>` : ""}${ent.length ? ent.map((e, i) => `<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" data-e="${i}" checked style="margin-top:3px"><span style="font-size:14px;line-height:1.45"><span class="small" style="font-size:11px;letter-spacing:.06em">${esc(e.type.toUpperCase())}</span><br>${esc(e.text)}</span></label>`).join("") + `<button class="btn" id="gsave">Сохранить в «Моя карта»</button>` : `<span class="small">Записывать нечего.</span>`}<button class="btn ghost" id="gnew2">Новый разговор</button></div>` : `
       <div class="gdock">${G.msgs.some((m) => m.r === "u") ? `<div class="gact"><button type="button" class="gend" id="gend"${guideBusy ? " disabled" : ""}>Завершить диалог</button><a href="#" id="gnew">Новый разговор</a></div>` : ""}<textarea id="gin" class="inp" rows="2" maxlength="1500" placeholder="Напиши, что сейчас важно…" style="flex:1;resize:none;border-radius:24px"${guideBusy ? " disabled" : ""}>${esc(S.guideDraft || "")}</textarea><button class="sendb" id="gsend"${guideBusy ? " disabled" : ""} aria-label="Отправить"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1E33" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
@@ -2917,13 +2924,13 @@ ${b}</svg>`;
       case "free": return FreeNote(id);
       case "policy": return Policy(id);
       case "access": return Access();
-      case "dict": return Dict(id);
+      case "dict": if (accEnded()) return SubLock("Словарь символов"); return Dict(id);
       case "dsec": return DSec(id);
-      case "sym": return Sym(id, sub);
+      case "sym": if (accEnded()) return SubLock("Словарь символов"); return Sym(id, sub);
       case "tarot": return Tarot();
       case "arc": return Arc(id, sub);
       case "pick": return Pick(id);
-      case "music": return Music();
+      case "music": if (accEnded()) return SubLock("Музыка"); return Music();
       case "cycle": return Cycle(id);
       case "safety": return Safety(id);
       case "ask": return Ask();
