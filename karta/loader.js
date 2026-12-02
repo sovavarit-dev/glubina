@@ -53,10 +53,6 @@
       document.getElementById("ldive").onclick = () => showLogin("", true);
       return;
     }
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone;
-    const hint = standalone ? "" : ios
-      ? "Чтобы открывать с экрана телефона: в Safari нажми «Поделиться» → «На экран Домой»."
-      : "Чтобы открывать с экрана телефона: в Chrome нажми ⋮ → «Добавить на главный экран».";
     // вход по коду: 1) выбрать, где получить код (Telegram, скоро MAX); 2) вставить код. Шаг 2 помнится 10 минут.
     let step = 1; try { if (Date.now() - Number(ls.get("karta-code-step") || 0) < 10 * 60000) step = 2; } catch (e) {}
     const tgLink = "https://t.me/" + botName + "?start=vhod";
@@ -77,7 +73,6 @@
           </form>
           <a class="login-l" id="lagain" href="${tgLink}" target="_blank" rel="noopener">Получить новый код в Telegram</a>
           <button class="login-l" id="lback">Назад</button>`}
-        ${hint ? `<p class="login-h">${hint}</p>` : ""}
       </section>`;
       const toStep2 = () => { step = 2; ls.set("karta-code-step", String(Date.now())); draw(); setTimeout(() => { const f = document.getElementById("lcode"); if (f) f.focus(); }, 50); };
       if (step === 1) {
