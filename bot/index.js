@@ -682,7 +682,7 @@ async function maxSetup(token, bucket) {
   if (!maxOn() || !process.env.SELF_URL) return { max: "off" };
   const th = crypto.createHash("sha256").update(process.env.MAX_TOKEN).digest("hex").slice(0, 12);
   const st = await getObj(token, bucket, "state/max-sub.json").catch(() => null);
-  if (st && st.th === th) return { max: "ok" };
+  if (st && st.th === th) { const sub = await maxApi("GET", "/subscriptions"); console.log("max subs", JSON.stringify((sub.subscriptions || []).map((x) => [String(x.url).replace(/\?.*$/, "?…"), x.update_types]))); return { max: "ok" }; }
   const url = process.env.SELF_URL + (process.env.SELF_URL.includes("?") ? "&" : "?") + "max=1";
   const r = await maxApi("POST", "/subscriptions", null, { url, secret: maxSecret(), update_types: ["bot_started", "message_created", "message_callback"] });
   if (r.ok && r.success !== false) { await putObj(token, bucket, "state/max-sub.json", { th, at: Date.now() }); notifyNastya("Бот в MAX подключен: вебхук настроен."); }
@@ -783,14 +783,16 @@ module.exports.handler = async function (event, context) {
   // вебхук MAX
   const msec = h["X-Max-Bot-Api-Secret"] || h["x-max-bot-api-secret"];
   if (msec !== undefined) {
-    if (!maxOn() || msec !== maxSecret()) return reply(403, { error: "bad_secret" }, origin);
+    if (!maxOn() || msec !== maxSecret()) { console.log("max hook: bad secret", maxOn(), String(msec).length); return reply(403, { error: "bad_secret" }, origin); }
+    console.log("max hook", b && b.update_type, b && b.callback ? "cb:" + b.callback.payload : "");
     try { await onMaxUpdate(token, bucket, b); } catch (e) { console.log("max update", String(e).slice(0, 200)); }
     return reply(200, { ok: true }, origin);
   }
   // мини-приложение в MAX: обмен подписи MAX на сессию
   if (b.action === "max_login") {
     const mu = checkMaxInit(b.initData);
-    if (!mu) return reply(401, { error: "bad_max_init" }, origin);
+    if (!mu) { const raw = String(b.initData || ""); console.log("max_login bad", maxOn(), raw.length, raw.replace(/hash=[0-9a-f]+/, "hash=…").replace(/(user=)[^&]*/, "$1…").slice(0, 200)); return reply(401, { error: "bad_max_init" }, origin); }
+    console.log("max_login ok");
     const me = await maxInternal(token, bucket, mu);
     if (!isAllowed(me.id)) return reply(403, { error: "closed" }, origin);
     await access(token, bucket, me, "", {}).catch(() => null);
