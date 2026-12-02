@@ -650,7 +650,7 @@ window.startApp = function () {
     const lo = $("#logout"); if (lo) lo.onclick = () => {
       if (lo.dataset.sure !== "1") { lo.dataset.sure = "1"; lo.textContent = "Выйти? Записи сохранены, вернуться можно через бота"; return; }
       lo.disabled = true; lo.textContent = "Сохраняю записи…";
-      S._at = Date.now(); const done = () => { gone = true; try { ["karta-session", "karta-session-name", "karta-login", KEY].forEach((k) => localStorage.removeItem(k)); } catch (e) {} location.replace(location.pathname); };
+      S._at = Date.now(); const done = () => { gone = true; try { ["karta-session", "karta-session-name", "karta-login", KEY].forEach((k) => localStorage.removeItem(k)); indexedDB.deleteDatabase("karta"); } catch (e) {} location.replace(location.pathname); };
       pushState().then(done, done); setTimeout(done, 6000);
     };
     const rst = app.querySelector("[data-reset]"); if (rst) rst.onclick = () => { if (confirmReset()) { S = blank(); save(); go("#/"); render(); } };
@@ -675,7 +675,7 @@ window.startApp = function () {
         botCall({ action: "delete_account" }).then((j) => {
           if (!j || !j.ok) { busy = false; sure = false; return draw(j && j.error === "sub_cancel_failed" ? "Не получилось отключить автопродление, поэтому аккаунт пока не удален. Настя уже знает и поможет." : "Не получилось удалить. Попробуй еще раз или напиши Насте в бот."); }
           gone = true; clearTimeout(syncT);
-          try { Object.keys(localStorage).filter((k) => /^karta/i.test(k)).forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+          try { Object.keys(localStorage).filter((k) => /^karta/i.test(k)).forEach((k) => localStorage.removeItem(k)); indexedDB.deleteDatabase("karta"); } catch (e) {}
           const g = S.profile && S.profile.gender; S = blank(); haptic(); paintTabs(-1);
           app.innerHTML = `<div class="stack" style="padding-top:48px;text-align:center;align-items:center;gap:14px"><h1>Аккаунт удален</h1><p class="lead">Записи стерты с телефона и с сервера. Спасибо, что ${g === "m" ? "был" : g === "f" ? "была" : "был(а)"} на Глубине.</p>${inTG() ? `<button class="btn" id="cls">Закрыть</button>` : ""}</div>`;
           const cls = $("#cls"); if (cls) cls.onclick = () => { try { tg.close(); } catch (e) {} };
@@ -737,7 +737,11 @@ window.startApp = function () {
     if (guideOK === false) return GuideSoon();
     if (guideOK === null) {
       app.innerHTML = `<div class="stack"><h1>Проводник</h1><p class="small">Открываю…</p></div>`;
-      gApi({ action: "hello" }).then((r) => { guideOK = !!(r.ok && r.j.ok); guideAcc = r.ok && r.j.acc ? r.j.acc : null; if (location.hash.startsWith("#/guide")) Guide(); });
+      Promise.race([gApi({ action: "hello" }), new Promise((ok) => setTimeout(() => ok({ ok: false, status: 0, j: {} }), 20000))]).then((r) => {
+        // нет сети или сервер не ответил – не считаем Проводника закрытым, даем повторить
+        if (!r.status || r.status >= 500) { if (location.hash.startsWith("#/guide")) GuideNoNet(); return; }
+        guideOK = !!(r.ok && r.j.ok); guideAcc = r.ok && r.j.acc ? r.j.acc : null; if (location.hash.startsWith("#/guide")) Guide();
+      });
       return;
     }
     // пауза больше 3 часов — новый разговор (разбор логов 09.11: разговоры склеивались)
@@ -886,6 +890,10 @@ window.startApp = function () {
     });
   }
   // заглушка проводника для всех, кроме тестировщиков
+  function GuideNoNet() {
+    app.innerHTML = `<div class="stack"><h1>Проводник</h1><p class="small">Не получается связаться с Проводником – похоже, интернет сейчас медленный или с перебоями.</p><button class="btn" id="gretry">Попробовать снова</button></div>`;
+    document.getElementById("gretry").onclick = () => Guide();
+  }
   function GuideSoon() {
     setBg("ProvodnikChat-1.jpg", { top: true });
     app.innerHTML = `<div class="stack">

@@ -6,6 +6,17 @@
   const tg = window.Telegram && window.Telegram.WebApp;
   const api = window.KARTA_API, bot = window.KARTA_BOT, botName = window.KARTA_BOT_NAME || "karta_glubini_bot";
   const ls = { get: (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} } };
+  // fetch с ограничением по времени: на медленном мобильном интернете не висим бесконечно
+  const tfetch = (url, opt, ms) => { const c = window.AbortController ? new AbortController() : null; const t = c && setTimeout(() => c.abort(), ms || 20000); return fetch(url, Object.assign({}, opt, c ? { signal: c.signal } : {})).finally(() => t && clearTimeout(t)); };
+  // копия контента на устройстве (IndexedDB): следующий запуск открывается сразу, свежая версия тянется в фоне
+  const cdb = (mode, val) => new Promise((ok) => {
+    try {
+      const rq = indexedDB.open("karta", 1); setTimeout(() => ok(null), 2500);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+      rq.onerror = () => ok(null);
+      rq.onsuccess = () => { try { const tx = rq.result.transaction("kv", mode ? "readwrite" : "readonly"), st = tx.objectStore("kv"); if (mode) { st.put(val, "content"); tx.oncomplete = () => ok(true); tx.onerror = () => ok(null); } else { const g = st.get("content"); g.onsuccess = () => ok(g.result || null); g.onerror = () => ok(null); } } catch (e) { ok(null); } };
+    } catch (e) { ok(null); }
+  });
   let key = "";
   try {
     const m = location.search.match(/[?&]key=([^&]+)/);
@@ -23,7 +34,7 @@
     window.KARTA_MAX = true;
     try { mxw.ready && mxw.ready(); } catch (e) {}
     try {
-      const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "max_login", initData: mxw.initData }) });
+      const r = await tfetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "max_login", initData: mxw.initData }) }, ls.get("karta-session") ? 8000 : 25000);
       const j = await r.json().catch(() => ({}));
       if (j.session) { ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); }
       else if (r.status === 403) return showLogin("Приложение пока открыто не всем.");
@@ -35,24 +46,30 @@
     if (!sess) return showLogin();
     headers["X-Session"] = sess;
     window.KARTA_WEB_USER = { first_name: ls.get("karta-session-name") };
-    try {
-      const r = await fetch(bot, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers), body: JSON.stringify({ action: "content" }) });
-      if (r.status === 401) { ls.set("karta-session", ""); return showLogin("Вход устарел, войди еще раз."); }
-      if (r.status === 403) return showLogin("Приложение пока открыто не всем. Напишем в боте, когда можно будет зайти.");
-      if (r.ok) window.CONTENT = await r.json();
-    } catch (e) { /* нет сети — остаемся на сохраненном */ }
     window.KARTA_HEADERS = headers;
-    return window.startApp();
+    return withContent(async (ms) => {
+      const r = await tfetch(bot, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers), body: JSON.stringify({ action: "content" }) }, ms);
+      if (r.status === 401) { ls.set("karta-session", ""); showLogin("Вход устарел, войди еще раз."); return "stop"; }
+      if (r.status === 403) { showLogin("Приложение пока открыто не всем. Напишем в боте, когда можно будет зайти."); return "stop"; }
+      return r.ok ? await r.json() : null;
+    });
   }
 
   window.KARTA_HEADERS = headers; // для проводника
-  if (api && Object.keys(headers).length) {
-    try {
-      const r = await fetch(api, { headers });
-      if (r.ok) window.CONTENT = await r.json();
-    } catch (e) { /* остаемся на заглушках */ }
-  }
+  if (api && Object.keys(headers).length) return withContent(async (ms) => { const r = await tfetch(api, { headers }, ms); return r.ok ? await r.json() : null; });
   window.startApp();
+
+  // контент: есть копия на устройстве – открываем сразу и обновляем ее в фоне; нет – ждем сеть (до 30 с)
+  async function withContent(load) {
+    const saved = await cdb();
+    if (saved && saved.cycles) {
+      window.CONTENT = saved; window.startApp();
+      try { const j = await load(60000); if (j && j !== "stop" && j.cycles) cdb(1, j); } catch (e) {}
+      return;
+    }
+    try { const j = await load(30000); if (j === "stop") return; if (j && j.cycles) { window.CONTENT = j; cdb(1, j); } } catch (e) { /* нет сети — остаемся на заглушках */ }
+    window.startApp();
+  }
 
   // ---- экран входа ----
   function showLogin(note, skipIntro) {
