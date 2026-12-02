@@ -144,7 +144,7 @@ async function adminReply(token, bucket, id, text) {
   const msg = "Ответ Насти:\n\n" + esc(String(text).slice(0, 3500));
   const uk = ukey(x.uid), uu = (await getObj(token, bucket, uk)) || { id: x.uid, firstSeen: Date.now(), sent: {} };
   let when = "now";
-  if (isDay(uu)) { const r = await tg("sendMessage", { chat_id: x.uid, text: msg, parse_mode: "HTML" }); if (!r || !r.ok) return { error: "send_failed", why: (r && r.description) || "" }; }
+  if (isDay(uu)) { const r = await sendUser(uu, msg); if (!r || !r.ok) return { error: "send_failed", why: (r && r.description) || "" }; }
   else { uu.queue = (uu.queue || []).concat([{ text: msg, at: Date.now() }]); await putObj(token, bucket, uk, uu); when = "morning"; }
   x.answered = true; x.replies = (x.replies || []).concat([{ text: String(text).slice(0, 3500), at: Date.now(), when }]);
   await putObj(token, bucket, k, x); return { ok: true, when };
@@ -390,6 +390,7 @@ async function deleteAccount(token, bucket, user) {
   for (let d = 0; d < 7; d++) keys.push("state-bak/" + id + "-" + d + ".json");
   const gid = "tg-" + crypto.createHash("sha256").update("karta:" + id).digest("hex").slice(0, 16);
   keys.push("guide-quota/" + gid + ".json");
+  if (u && u.max) keys.push("links/max/" + u.max + ".json");
   const [inbox, bugs, glogs, sup] = await Promise.all(["inbox/", "bugs/", "guide-logs/" + gid + "/", "support/"].map((p) => listKeys(token, bucket, p).catch(() => [])));
   keys.push(...inbox.filter((k) => k.endsWith("-" + id + ".json")), ...bugs.filter((k) => k.includes("-" + id + ".json") || k.includes("-" + id + "-")), ...glogs);
   for (let i = 0; i < sup.length; i += 20) {
@@ -458,7 +459,7 @@ async function onUpdate(token, bucket, up) {
       if (link.inbox) { const ik = "inbox/" + link.inbox + ".json", it = await getObj(token, bucket, ik); if (it) { it.answered = true; it.replies = (it.replies || []).concat([{ text: String(text || "").slice(0, 3500), at: Date.now(), via: "telegram" }]); await putObj(token, bucket, ik, it); } }
       const msg = "Ответ Насти:\n\n" + esc(text || "(без текста)");
       const uk = ukey(link.user), uu = (await getObj(token, bucket, uk)) || { id: link.user, firstSeen: Date.now(), sent: {} };
-      if (isDay(uu)) { const r = await tg("sendMessage", { chat_id: link.user, text: msg, parse_mode: "HTML" }); return send(m.chat.id, r && r.ok ? "Отправлено." : "Не получилось отправить: " + esc((r && r.description) || "ошибка")); }
+      if (isDay(uu)) { const r = await sendUser(uu, msg); return send(m.chat.id, r && r.ok ? "Отправлено." : "Не получилось отправить: " + esc((r && r.description) || "ошибка")); }
       uu.queue = (uu.queue || []).concat([{ text: msg, at: Date.now() }]); await putObj(token, bucket, uk, uu);
       return send(m.chat.id, "У человека сейчас ночь или раннее утро — ответ придет в 10:00 по его времени.");
     }
@@ -474,6 +475,12 @@ async function onUpdate(token, bucket, up) {
     if (/^\/start\b/.test(text)) return send(m.chat.id, `${from.first_name ? esc(from.first_name) + ", п" : "П"}риложение «Карта Глубины» скоро откроется. Напишем сюда, когда можно будет зайти.`, { remove_keyboard: true });
     if (process.env.NASTYA_ID && text && !/^\//.test(text)) { const r = await tg("forwardMessage", { chat_id: process.env.NASTYA_ID, from_chat_id: m.chat.id, message_id: m.message_id }); const ib = await inboxSave(token, bucket, from, text); if (r && r.ok) { await putObj(token, bucket, "support/" + r.result.message_id + ".json", { user: from.id, at: Date.now(), inbox: ib }); } return send(m.chat.id, T.got); }
     return;
+  }
+  if (/^\/max\b/.test(text)) {
+    let c = ""; const rnd = crypto.randomBytes(8); for (let i = 0; i < 8; i++) c += CODE_ABC[rnd[i] % CODE_ABC.length];
+    await putObj(token, bucket, "maxlink/" + c + ".json", { tg: from.id, at: Date.now() });
+    const lc = c.slice(0, 4) + "-" + c.slice(4);
+    return send(m.chat.id, `Код для связи с MAX: <code>${lc}</code>\n\nОтправь его боту «Глубина» в MAX: ${MAX_LINK("")}\nПосле этого в MAX откроются твои записи и доступ отсюда. Код действует 15 минут.`, { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] });
   }
   if (/^\/vhod\b/.test(text) || /^\/start\s+vhod\b/.test(text) || text === "Вход на сайте") {
     if (!isAllowed(from.id)) return send(m.chat.id, "Вход на сайте пока закрыт.", KB);
@@ -534,9 +541,152 @@ async function setup() {
   // при закрытом доступе кнопка «Открыть» — только у разрешенных, у остальных — обычное меню команд
   const a = L.length ? await tg("setChatMenuButton", { menu_button: { type: "commands" } }) : await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   for (const id of L) await tg("setChatMenuButton", { chat_id: Number(id), menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
-  const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "vhod", description: "Код для входа на сайте" }, { command: "help", description: "Помощь" }] });
+  const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "vhod", description: "Код для входа на сайте" }, { command: "max", description: "Связать с MAX" }, { command: "help", description: "Помощь" }] });
   const c = await tg("setMyDescription", { description: "Погружения в образы, дневник снов и чувств, словарь символов и Проводник. Автор — юнгианский аналитик и символдраматист Настя Черемных. Первые 3 дня бесплатно." });
   return { menu: a.ok, commands: b.ok, description: c.ok };
+}
+
+
+// ================= MAX (мессенджер) =================
+// Бот «Глубина» в MAX. Токен – переменная MAX_TOKEN (вводит Настя). Вебхук: SELF_URL + ?max=1, секрет выводится из токена.
+// Люди из MAX: внутренний id = MAXBASE + id в MAX (свои записи и пробный период) или id Telegram, если аккаунты связаны (links/max/<id>.json).
+const MAXBASE = 8e15;
+const MAX_BOT = process.env.MAX_BOT_NAME || "id402576006541_bot";
+const MAX_LINK = (start) => "https://max.ru/" + MAX_BOT + (start ? "?start=" + start : "");
+const maxOn = () => !!process.env.MAX_TOKEN;
+const maxSecret = () => crypto.createHash("sha256").update("karta-max-hook:" + (process.env.MAX_TOKEN || "")).digest("hex").slice(0, 40);
+const isMaxOnly = (id) => Number(id) >= MAXBASE;
+async function maxApi(method, path, query, body) {
+  if (!maxOn()) return { ok: false, description: "no_max_token" };
+  const qs2 = query ? "?" + Object.entries(query).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&") : "";
+  for (const host of [process.env.MAX_API || "https://platform-api2.max.ru", "https://platform-api.max.ru"]) {
+    try {
+      const r = await fetch(host + path + qs2, { method, headers: { Authorization: process.env.MAX_TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(6000) });
+      if (r.status === 404 || r.status === 421) continue;
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) console.log("max", method, path, r.status, JSON.stringify(j).slice(0, 200));
+      return Object.assign({ ok: r.ok }, j, { description: j.message || j.code || "" });
+    } catch (e) { console.log("max", path, "unreachable", host); }
+  }
+  return { ok: false, description: "unreachable" };
+}
+// кнопки Telegram → кнопки MAX (+ кнопка «Открыть Глубину»)
+function maxKb(kb, withOpen) {
+  const rows = [];
+  if (kb && kb.inline_keyboard) for (const r of kb.inline_keyboard) {
+    const row = [];
+    for (const b of r) {
+      if (b.callback_data) row.push({ type: "callback", text: b.text, payload: b.callback_data });
+      else if (b.copy_text) row.push({ type: "clipboard", text: b.text, payload: b.copy_text.text });
+      else if (b.url) row.push({ type: "link", text: b.text, url: b.url });
+    }
+    if (row.length) rows.push(row);
+  }
+  if (withOpen) rows.push([{ type: "open_app", text: "Открыть Глубину", web_app: MAX_BOT }]);
+  return rows.length ? [{ type: "inline_keyboard", payload: { buttons: rows } }] : [];
+}
+async function maxSend(maxId, text, kb, opts) {
+  const o = opts || {};
+  const att = (o.img ? [{ type: "image", payload: { url: o.img } }] : []).concat(maxKb(kb, o.open !== false));
+  let r = await maxApi("POST", "/messages", { user_id: maxId }, { text: String(text || "").slice(0, 4000), format: "html", attachments: att });
+  if (!r.ok && o.img) r = await maxApi("POST", "/messages", { user_id: maxId }, { text: String(text || "").slice(0, 4000), format: "html", attachments: maxKb(kb, o.open !== false) });
+  if (!r.ok) r = await maxApi("POST", "/messages", { user_id: maxId }, { text: String(text || "").slice(0, 4000), format: "html", attachments: maxKb(kb, false) }); // мини-приложение еще не подключено
+  return r;
+}
+// отправка человеку туда, где он сейчас: MAX или Telegram
+async function sendUser(u, text, kb) {
+  const mid = isMaxOnly(u.id) ? Number(u.id) - MAXBASE : u.notify === "max" && u.max ? u.max : 0;
+  if (mid) return maxSend(mid, text, kb && kb.inline_keyboard ? kb : null);
+  return send(u.id, text, kb || KB);
+}
+async function maxInternal(token, bucket, maxUser) {
+  const mid = Number(maxUser.user_id);
+  const L = await getObj(token, bucket, "links/max/" + mid + ".json").catch(() => null);
+  return { id: L && L.tg ? Number(L.tg) : MAXBASE + mid, first_name: maxUser.first_name || maxUser.name || "", username: "", maxId: mid };
+}
+// проверка подписи мини-приложения MAX (как в Telegram, ключ из «WebAppData» + токен)
+function checkMaxInit(initData) {
+  if (!initData || !maxOn()) return null;
+  let raw = String(initData); try { raw = decodeURIComponent(raw); } catch (e) {}
+  const p = new URLSearchParams(raw); const hash = p.get("hash"); if (!hash) return null; p.delete("hash");
+  const dcs = [...p.entries()].map(([k, v]) => k + "=" + v).sort().join("\n");
+  const secret = crypto.createHmac("sha256", "WebAppData").update(process.env.MAX_TOKEN).digest();
+  const calc = crypto.createHmac("sha256", secret).update(dcs).digest("hex");
+  if (calc.length !== hash.length || !crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(hash))) return null;
+  const ad = Number(p.get("auth_date") || 0); if (ad && Date.now() / 1000 - ad > 86400 * 2) return null;
+  try { const u = JSON.parse(p.get("user") || "null"); return u && (u.id || u.user_id) ? { user_id: u.id || u.user_id, first_name: u.first_name || "", start: p.get("start_param") || "" } : null; } catch (e) { return null; }
+}
+const MAX_MENU = { inline_keyboard: [[{ text: "Код для входа на сайт", callback_data: "vhod" }], [{ text: "У меня уже есть Глубина в Telegram", callback_data: "link" }]] };
+const maxTail = "Нажми «Открыть Глубину» ниже – я жду тебя там.";
+async function maxStart(token, bucket, mu, payload) {
+  const me = await maxInternal(token, bucket, mu);
+  const arg = String(payload || "").trim();
+  if (arg === "vhod") return maxCode(token, bucket, mu);
+  let note = "";
+  const code = normCode(arg);
+  if (code) {
+    if (isAdmin(me)) note = "Это аккаунт автора: у тебя и так полный доступ. Код не потрачен, его можно отдать.";
+    else {
+      const r = await access(token, bucket, me, code, {}).catch(() => null);
+      const full = r && ["gift", "promo", "basic", "full", "paid", "owner"].includes(r.plan);
+      note = full ? `По твоему коду открыт полный доступ${r.until ? " до " + dm(r.until) : ""}.` : r && r.promo === "used" ? "Этот код уже использован, поэтому открыт обычный пробный период: 3 дня." : r && r.promo === "expired" ? "Срок этого кода закончился, открыт обычный пробный период: 3 дня." : "Код не сработал, открыт обычный пробный период: 3 дня. Напиши мне сюда, разберемся.";
+    }
+  }
+  const hello = T.startBody(mu.first_name || "") + "\n\n" + (note ? note + " " : "Первые 3 дня бесплатно, без привязки карты. ") + maxTail;
+  return maxSend(mu.user_id, hello, MAX_MENU, { img: WELCOME_IMG });
+}
+async function maxCode(token, bucket, mu) {
+  const me = await maxInternal(token, bucket, mu);
+  const lc = await newLoginCode(token, bucket, me);
+  return maxSend(mu.user_id, `Код для входа на сайте kartaglubiny.ru:\n\n<b>${lc}</b>\n\nНажми «Скопировать код» и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] }, { open: false });
+}
+// связка с Telegram: в Telegram-боте /max → код → прислать сюда
+async function maxLink(token, bucket, mu, c) {
+  const k = "maxlink/" + c + ".json", L = await getObj(token, bucket, k).catch(() => null);
+  if (!L || L.used || Date.now() - L.at > 15 * 60000) return maxSend(mu.user_id, "Код не подошел или устарел. В Telegram-боте @karta_glubini_bot отправь /max – придет новый.", null, { open: false });
+  await putObj(token, bucket, k, { used: true, at: L.at });
+  const mid = Number(mu.user_id);
+  await putObj(token, bucket, "links/max/" + mid + ".json", { tg: L.tg, at: Date.now() });
+  const uk = ukey(L.tg), u = (await getObj(token, bucket, uk)) || { id: L.tg, firstSeen: Date.now(), sent: {} };
+  u.max = mid; u.notify = "max"; await putObj(token, bucket, uk, u);
+  notifyNastya(`MAX: ${esc(mu.first_name || "")} связал(а) MAX с Telegram (id ${L.tg}).`);
+  return maxSend(mu.user_id, "Готово: аккаунты связаны. В MAX теперь открываются твои записи и доступ из Telegram, а напоминания будут приходить сюда.");
+}
+async function onMaxUpdate(token, bucket, up) {
+  const type = up && up.update_type;
+  if (type === "bot_started" && up.user) return maxStart(token, bucket, up.user, up.payload);
+  if (type === "message_callback" && up.callback) {
+    const cb = up.callback, mu = cb.user || {};
+    await maxApi("POST", "/answers", { callback_id: cb.callback_id }, { notification: "Секунду…" });
+    if (cb.payload === "vhod") return maxCode(token, bucket, mu);
+    if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. В Telegram открой бота @karta_glubini_bot и отправь /max\n2. Он пришлет код – отправь этот код сюда.", null, { open: false });
+    return null;
+  }
+  if (type !== "message_created" || !up.message) return null;
+  const m = up.message, mu = m.sender || {}, text = String((m.body && m.body.text) || "").trim();
+  if (!mu.user_id || mu.is_bot || (m.recipient && m.recipient.chat_type && m.recipient.chat_type !== "dialog")) return null;
+  if (/^\/start\b/.test(text)) return maxStart(token, bucket, mu, text.replace(/^\/start\s*/, ""));
+  if (/^\/(vhod|kod)\b/i.test(text)) return maxCode(token, bucket, mu);
+  const c = normLoginCode(text); if (c.length === 8 && /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(text)) return maxLink(token, bucket, mu, c);
+  if (!text) return null;
+  // вопрос Насте: в Telegram Насте, ответ (reply) уходит человеку в MAX
+  const me = await maxInternal(token, bucket, mu);
+  const ib = await inboxSave(token, bucket, { id: me.id, first_name: (mu.first_name || "") + " (MAX)", username: mu.username || "" }, text);
+  if (process.env.NASTYA_ID) {
+    const r = await tg("sendMessage", { chat_id: process.env.NASTYA_ID, text: `✉️ MAX · ${esc(mu.first_name || "")} (id ${me.id}):\n\n${esc(text).slice(0, 3500)}\n\nОтветь на это сообщение – ответ уйдет человеку в MAX.`, parse_mode: "HTML" });
+    if (r && r.ok && r.result) await putObj(token, bucket, "support/" + r.result.message_id + ".json", { user: me.id, at: Date.now(), inbox: ib });
+  }
+  return maxSend(mu.user_id, T.got);
+}
+async function maxSetup(token, bucket) {
+  if (!maxOn() || !process.env.SELF_URL) return { max: "off" };
+  const th = crypto.createHash("sha256").update(process.env.MAX_TOKEN).digest("hex").slice(0, 12);
+  const st = await getObj(token, bucket, "state/max-sub.json").catch(() => null);
+  if (st && st.th === th) return { max: "ok" };
+  const url = process.env.SELF_URL + (process.env.SELF_URL.includes("?") ? "&" : "?") + "max=1";
+  const r = await maxApi("POST", "/subscriptions", null, { url, secret: maxSecret(), update_types: ["bot_started", "message_created", "message_callback"] });
+  if (r.ok && r.success !== false) { await putObj(token, bucket, "state/max-sub.json", { th, at: Date.now() }); notifyNastya("Бот в MAX подключен: вебхук настроен."); }
+  return { max: r.ok ? "subscribed" : "fail: " + r.description };
 }
 
 // ---------- напоминания (таймер) ----------
@@ -580,7 +730,7 @@ async function remind(token, bucket) {
         out.push([`${dm(nx)} продлится подписка «${tf.name}» — ${tf.price} ₽. Отменить продление можно в личном кабинете на сайте kartaglubiny.ru.`, null, () => { u.sent.preCharge = nx; }]);
       }
       // ярлык на экран телефона (без VPN) – на следующий день, один раз, если на сайт еще не заходил
-      if (!u.webAt && !u.sent.hs && u.firstSeen && t - u.firstSeen > 20 * 3600000 && L.min >= 12 * 60 && L.min < 20 * 60) out.push([HS_TEXT, null, () => { u.sent.hs = t; }, HS_KB]);
+      if (!u.webAt && !u.sent.hs && !u.max && !isMaxOnly(u.id) && u.firstSeen && t - u.firstSeen > 20 * 3600000 && L.min >= 12 * 60 && L.min < 20 * 60) out.push([HS_TEXT, null, () => { u.sent.hs = t; }, HS_KB]);
       // конец пробного периода и промокода
       const trialEnd = u.firstSeen + TRIAL_DAYS * DAY, paid = u.paidUntil && t < u.paidUntil;
       if (!paid && !u.promo && t > trialEnd - DAY && t < trialEnd && !u.sent.trialSoon) out.push([T.trialSoon, "Открыть приложение", () => { u.sent.trialSoon = t; }]);
@@ -589,7 +739,7 @@ async function remind(token, bucket) {
     }
     if (!out.length) continue;
     for (const [text, btn, mark, kb] of out) {
-      const r = await send(u.id, text, kb || KB);
+      const r = await sendUser(u, text, kb);
       if (r && r.ok) sent++; else u.sent.lastFail = ((r && r.description) || "fail").slice(0, 80);
       if (mark) mark();
     }
@@ -612,6 +762,8 @@ module.exports.handler = async function (event, context) {
   if (event && (event.messages && event.messages[0] && event.messages[0].event_metadata && /timer/i.test(event.messages[0].event_metadata.event_type || ""))) {
     if (!bucket || !token) return { error: "not_configured" };
     const su = await ensureSetup().catch((e) => ({ error: String(e).slice(0, 100) }));
+    const ms = await maxSetup(token, bucket).catch((e) => ({ max: String(e).slice(0, 80) }));
+    if (su) su.max = ms.max;
     return Object.assign({ setup: su }, await remind(token, bucket));
   }
   const h = event.headers || {}, origin = cors(process.env.ALLOW_ORIGIN, h.Origin || h.origin || "");
@@ -628,6 +780,24 @@ module.exports.handler = async function (event, context) {
   }
   let b = {};
   try { b = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body || "", "base64").toString("utf8") : event.body || "{}"); } catch (e) { return reply(400, { error: "bad_json" }, origin); }
+  // вебхук MAX
+  const msec = h["X-Max-Bot-Api-Secret"] || h["x-max-bot-api-secret"];
+  if (msec !== undefined) {
+    if (!maxOn() || msec !== maxSecret()) return reply(403, { error: "bad_secret" }, origin);
+    try { await onMaxUpdate(token, bucket, b); } catch (e) { console.log("max update", String(e).slice(0, 200)); }
+    return reply(200, { ok: true }, origin);
+  }
+  // мини-приложение в MAX: обмен подписи MAX на сессию
+  if (b.action === "max_login") {
+    const mu = checkMaxInit(b.initData);
+    if (!mu) return reply(401, { error: "bad_max_init" }, origin);
+    const me = await maxInternal(token, bucket, mu);
+    if (!isAllowed(me.id)) return reply(403, { error: "closed" }, origin);
+    await access(token, bucket, me, "", {}).catch(() => null);
+    const uk = ukey(me.id), u = await getObj(token, bucket, uk);
+    if (u) { u.max = me.maxId; u.notify = "max"; await putObj(token, bucket, uk, u); }
+    return reply(200, { session: makeSession(me.id, me.first_name), name: me.first_name, start: mu.start || "" }, origin);
+  }
   // вебхук Telegram: проверяем секрет
   const sec = h["X-Telegram-Bot-Api-Secret-Token"] || h["x-telegram-bot-api-secret-token"];
   if (sec !== undefined) {

@@ -1057,7 +1057,7 @@ window.startApp = function () {
 
   // ---------- подписка: оформление на сайте (Продамус), в Telegram — только статус и отмена ----------
   const inTG = () => !!(tg && tg.initData);
-  const webSess = () => !inTG() && !!(window.KARTA_HEADERS && window.KARTA_HEADERS["X-Session"]); // сайт/ярлык, вход через бота
+  const webSess = () => !inTG() && !window.KARTA_MAX && !!(window.KARTA_HEADERS && window.KARTA_HEADERS["X-Session"]); // сайт/ярлык, вход через бота (не MAX)
   const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const dmy = (ts) => { const d = new Date(ts); return d.getDate() + " " + MON[d.getMonth()]; };
   const TAR = { basic: { t: "Подписка", p: 2990, f: ["Все погружения и подкасты", "Словарь символов и Таро", "Проводник без ограничений"] }, full: { t: "Подписка с ответами Насти", p: 4990, f: ["Все, что в подписке", "4 ответа Насти в месяц на твои вопросы"] } };

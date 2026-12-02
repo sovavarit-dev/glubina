@@ -17,6 +17,18 @@
   if (inTg) headers["X-Telegram-Init-Data"] = tg.initData;
   if (key) headers["X-Preview-Key"] = key;
 
+  // ---- мини-приложение в MAX: подпись MAX → сессия (каждый запуск, чтобы связка с Telegram подхватывалась сразу) ----
+  const mxw = window.WebApp;
+  if (!inTg && !key && bot && /[?&]src=max/.test(location.search) && mxw && mxw.initData) {
+    window.KARTA_MAX = true;
+    try { mxw.ready && mxw.ready(); } catch (e) {}
+    try {
+      const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "max_login", initData: mxw.initData }) });
+      const j = await r.json().catch(() => ({}));
+      if (j.session) { ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); }
+      else if (r.status === 403) return showLogin("Приложение пока открыто не всем.");
+    } catch (e) { /* нет сети – попробуем сохраненную сессию */ }
+  }
   // ---- сайт без Telegram: вход через бота ----
   if (!inTg && !key && bot) {
     const sess = ls.get("karta-session");
@@ -60,23 +72,25 @@
       app.innerHTML = `<section class="login">
         <img class="login-i" src="img/icon-512.png" alt="">
         <h1>Карта Глубины</h1>
-        ${step === 1 ? `<p class="login-t">Вход по коду. Бот пришлет его за секунду, а вход сохранится на этом устройстве. Твои записи из Telegram откроются и здесь.</p>
+        ${step === 1 ? `<p class="login-t">Вход по коду. Бот пришлет его за секунду, а вход сохранится на этом устройстве. Твои записи откроются и здесь.</p>
           ${msg ? `<p class="login-n">${msg}</p>` : ""}
           <button class="login-b" id="ltg">Получить код в Telegram</button>
-          <button class="login-b login-b2" disabled>Получить код в MAX · скоро</button>
+          <button class="login-b login-b2" id="lmax">Получить код в MAX</button>
           <button class="login-l" id="lhave">У меня уже есть код</button>`
-        : `<p class="login-t">Вставь код из бота. Он выглядит так: AB3K-9MZQ и действует 10 минут.</p>
+        : `<p class="login-t">Вставь код из бота Telegram или MAX. Он выглядит так: AB3K-9MZQ и действует 10 минут.</p>
           ${msg ? `<p class="login-n">${msg}</p>` : ""}
           <form class="login-c" id="lcf">
             <input class="login-in" id="lcode" placeholder="Код из бота" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12">
             <button class="login-b" type="submit">Войти</button>
           </form>
           <a class="login-l" id="lagain" href="${tgLink}" target="_blank" rel="noopener">Получить новый код в Telegram</a>
+          <a class="login-l" href="https://max.ru/${window.KARTA_MAX_BOT || "id402576006541_bot"}?start=vhod" target="_blank" rel="noopener">Получить новый код в MAX</a>
           <button class="login-l" id="lback">Назад</button>`}
       </section>`;
       const toStep2 = () => { step = 2; ls.set("karta-code-step", String(Date.now())); draw(); setTimeout(() => { const f = document.getElementById("lcode"); if (f) f.focus(); }, 50); };
       if (step === 1) {
         document.getElementById("ltg").onclick = () => { const w = window.open(tgLink, "_blank"); if (!w) location.href = tgLink; toStep2(); };
+        document.getElementById("lmax").onclick = () => { const ml = "https://max.ru/" + (window.KARTA_MAX_BOT || "id402576006541_bot") + "?start=vhod"; const w = window.open(ml, "_blank"); if (!w) location.href = ml; toStep2(); };
         document.getElementById("lhave").onclick = toStep2;
         return;
       }
