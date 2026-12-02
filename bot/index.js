@@ -659,7 +659,7 @@ async function onMaxUpdate(token, bucket, up) {
     const cb = up.callback, mu = cb.user || {};
     await maxApi("POST", "/answers", { callback_id: cb.callback_id }, { notification: "Секунду…" });
     if (cb.payload === "vhod") return maxCode(token, bucket, mu);
-    if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. Нажми кнопку ниже – откроется наш бот в Telegram и сразу пришлет код.\n2. Скопируй код и отправь его сюда.", { inline_keyboard: [[{ text: "Получить код в Telegram", url: "https://t.me/karta_glubini_bot?start=max" }]] }, { open: false });
+    if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. В нашем Telegram-боте «Карта Глубины» отправь команду /max – он пришлет код.\n2. Отправь этот код сюда.", null, { open: false });
     return null;
   }
   if (type !== "message_created" || !up.message) return null;
