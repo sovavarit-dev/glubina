@@ -47,11 +47,18 @@
     headers["X-Session"] = sess;
     window.KARTA_WEB_USER = { first_name: ls.get("karta-session-name") };
     window.KARTA_HEADERS = headers;
-    return withContent(async (ms) => {
-      const r = await tfetch(bot, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers), body: JSON.stringify({ action: "content" }) }, ms);
+    return withContent(async function load(ms) {
+      const gz = typeof DecompressionStream === "function" && !ls.get("karta-nogz");
+      const r = await tfetch(bot, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers), body: JSON.stringify({ action: "content", gz: gz ? 1 : 0 }) }, ms);
       if (r.status === 401) { ls.set("karta-session", ""); showLogin("Вход устарел, войди еще раз."); return "stop"; }
       if (r.status === 403) { showLogin("Приложение пока открыто не всем. Напишем в боте, когда можно будет зайти."); return "stop"; }
-      return r.ok ? await r.json() : null;
+      if (!r.ok) return null;
+      // сжатый ответ распаковываем сами (старый сервер или прокси отдадут обычный JSON – его тоже понимаем)
+      if (gz && /octet-stream/.test(r.headers.get("Content-Type") || "")) {
+        try { return await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json(); }
+        catch (e) { ls.set("karta-nogz", "1"); return load(ms); } // не распаковалось – больше не просим сжатый
+      }
+      return await r.json();
     });
   }
 
@@ -67,7 +74,17 @@
       try { const j = await load(60000); if (j && j !== "stop" && j.cycles) cdb(1, j); } catch (e) {}
       return;
     }
-    try { const j = await load(30000); if (j === "stop") return; if (j && j.cycles) { window.CONTENT = j; cdb(1, j); } } catch (e) { /* нет сети — остаемся на заглушках */ }
+    // первый запуск: ждем до 30 с; если сеть медленнее – открываем без авторских текстов, а загрузку не обрываем (до 3 мин):
+    // когда тексты придут, сохраняем их и, если человек на главном экране, тихо перезапускаем – появятся символ дня и практики
+    let started = false;
+    const job = load(180000).then((j) => {
+      if (j === "stop" || !(j && j.cycles)) return j;
+      if (!started) window.CONTENT = j;
+      return cdb(1, j).then(() => { if (started && (!location.hash || location.hash === "#/")) location.reload(); return j; });
+    }).catch(() => null);
+    const first = await Promise.race([job, new Promise((ok) => setTimeout(() => ok("slow"), 30000))]);
+    if (first === "stop") return;
+    started = true;
     window.startApp();
   }
 

@@ -877,7 +877,10 @@ module.exports.handler = async function (event, context) {
     try {
       const r = await fetch(S3 + bucket + "/" + (process.env.CONTENT_KEY || "content.json"), { headers: { "X-YaCloud-SubjectToken": token } });
       if (!r.ok) return reply(502, { error: "content_unavailable" }, origin);
-      return reply(200, await r.text(), origin);
+      const txt = await r.text();
+      // gz:1 – клиент умеет распаковывать сам: отдаем сжатым (830 КБ → ~в 4 раза меньше), для медленного мобильного интернета
+      if (b.gz) { const out = reply(200, "", origin); out.headers["Content-Type"] = "application/octet-stream"; out.body = require("zlib").gzipSync(Buffer.from(txt, "utf8"), { level: 9 }).toString("base64"); out.isBase64Encoded = true; return out; }
+      return reply(200, txt, origin);
     } catch (e) { return reply(502, { error: "content_unavailable" }, origin); }
   }
   if (b.action === "access") {
