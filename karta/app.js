@@ -627,7 +627,8 @@ window.startApp = function () {
       ${S.access && S.access.admin ? `<div class="demo stack" style="gap:10px">
         <div class="small">Демо-режим (видишь только ты): перемотка времени, чтобы проверить таймеры (8 и 48 часов)</div>
         <div class="chips"><button class="chip" data-shift="8">+8 часов</button><button class="chip" data-shift="48">+48 часов</button><button class="chip" data-shift="200">пройти все циклы</button><button class="chip" data-reset="1">Начать заново</button></div>
-      </div>` : `<a class="pr-link" href="#/delete" style="align-self:center;margin-top:18px;font-size:13px;color:var(--muted2)">Удалить аккаунт</a>`}</div>`;
+      </div>` : `<a class="pr-link" href="#/delete" style="align-self:center;margin-top:18px;font-size:13px;color:var(--muted2)">Удалить аккаунт</a>`}
+      ${webSess() ? `<button class="btn ghost" id="logout" style="margin-top:6px">Выйти из аккаунта на этом устройстве</button>` : ""}</div>`;
     const push = () => { clearTimeout(Me.t); Me.t = setTimeout(() => syncAccess(""), 800); }; // время напоминаний — боту
     $("#ron").onclick = () => { if (trial) return; R.on = !R.on; save(); push(); Me(); };
     $("#avf").onchange = (e) => { const x = e.target.files && e.target.files[0]; if (!x) return; shrinkImg(x, 256, true).then((d) => { S.profile.avatar = d; save(); Me(); }).catch(() => toast("Не получилось открыть фото")); };
@@ -646,6 +647,12 @@ window.startApp = function () {
       if (hrs === 200) { let t = now() - 400 * H; ALLP.forEach((p) => { if (!p.soon && !counted(p.id)) { S.listens[p.id] = t; t += 50 * H; } }); save(); toast("Все практики отмечены пройденными"); return Me(); }
       S.shift = (S.shift || 0) + hrs * H; save(); toast("Время сдвинуто на +" + hrs + " ч");
     });
+    const lo = $("#logout"); if (lo) lo.onclick = () => {
+      if (lo.dataset.sure !== "1") { lo.dataset.sure = "1"; lo.textContent = "Выйти? Записи сохранены, вернуться можно через бота"; return; }
+      lo.disabled = true; lo.textContent = "Сохраняю записи…";
+      S._at = Date.now(); const done = () => { gone = true; try { ["karta-session", "karta-session-name", "karta-login", KEY].forEach((k) => localStorage.removeItem(k)); } catch (e) {} location.replace(location.pathname); };
+      pushState().then(done, done); setTimeout(done, 6000);
+    };
     const rst = app.querySelector("[data-reset]"); if (rst) rst.onclick = () => { if (confirmReset()) { S = blank(); save(); go("#/"); render(); } };
   }
   // удаление аккаунта: два шага подтверждения, потом сервер стирает все, а приложение — копию на телефоне
@@ -1041,6 +1048,7 @@ window.startApp = function () {
 
   // ---------- подписка: оформление на сайте (Продамус), в Telegram — только статус и отмена ----------
   const inTG = () => !!(tg && tg.initData);
+  const webSess = () => !inTG() && !!(window.KARTA_HEADERS && window.KARTA_HEADERS["X-Session"]); // сайт/ярлык, вход через бота
   const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const dmy = (ts) => { const d = new Date(ts); return d.getDate() + " " + MON[d.getMonth()]; };
   const TAR = { basic: { t: "Подписка", p: 2990, f: ["Все погружения и подкасты", "Словарь символов и Таро", "Проводник без ограничений"] }, full: { t: "Подписка с ответами Насти", p: 4990, f: ["Все, что в подписке", "4 ответа Насти в месяц на твои вопросы"] } };
