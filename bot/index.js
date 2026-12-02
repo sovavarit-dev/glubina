@@ -399,7 +399,7 @@ const T = {
   // приветствие на /start – текст Насти от первого лица (02.12); уходит подписью под картинкой WELCOME_IMG
   startBody: (name) => `${name ? esc(name) + ", д" : "Д"}обро пожаловать на Глубину.\n\nЯ Настя Черемных, юнгианский аналитик и символдраматист. Это приложение я собрала из того, что раз за разом работает у меня в кабинете. С ним можно заглянуть под поверхность – туда, где рождаются сны, тревоги и сценарии, которые повторяются.\n\n<b>Что тебя ждет:</b>\n– погружения в образы с моим голосом: 15 минут, и ситуация видна с другой стороны\n– Проводник на моих разборах: поможет разобрать сон, погружение и справиться с переживанием в любое время, даже в 3 часа ночи\n– словарь из почти 150 символов и дневник снов\n– Моя карта: здесь собираются твои повторяющиеся сюжеты\n– и много-много чего еще`,
   start: (name) => T.startBody(name) + `\n\nПервые 3 дня бесплатно, без привязки карты. Нажми «Открыть» слева от поля ввода – я жду тебя там.`,
-  startPromo: (name) => T.startBody(name) + `\n\nПо твоему коду открыт полный доступ. Нажми «Открыть» слева от поля ввода – я жду тебя там.`,
+  startPromo: (name, note) => T.startBody(name) + `\n\n${note} Нажми «Открыть» слева от поля ввода – я жду тебя там.`,
   help: () => `Если что-то не работает или есть вопрос по приложению — напиши сюда, Настя прочитает и ответит.\n\nЕсли сейчас опасно — звони 112.`,
   got: `Передали Насте. Ответ придет сюда.`,
   trialSoon: `Завтра заканчивается пробный период «Карты Глубины». Все записи останутся с тобой, а чтобы погружения и Проводник оставались открыты — оформи подписку.`,
@@ -471,10 +471,17 @@ async function onUpdate(token, bucket, up) {
     const arg = text.split(/\s+/)[1] || "";
     const code = codes().includes(normCode(arg)) || (normCode(arg) && (await giftCodes(token, bucket))[normCode(arg)]) ? normCode(arg) : "";
     // в /start ничего не регистрируем: срок пробного периода считается с первого открытия приложения
-    if (code && isAllowed(from.id)) await tg("setChatMenuButton", { chat_id: from.id, menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl("?promo=" + code) } } });
     if (u0) { u0.chat = true; await putObj(token, bucket, key, u0); }
     else await putObj(token, bucket, key + ".chat", { chat: true, at: Date.now() });
-    const hello = code ? T.startPromo(from.first_name) : T.start(from.first_name);
+    // код из ссылки применяем сразу на сервере (по Telegram ID), не дожидаясь приложения
+    let note = "";
+    if (code && isAllowed(from.id)) {
+      await tg("setChatMenuButton", { chat_id: from.id, menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl("?promo=" + code) } } });
+      const r = await access(token, bucket, { id: from.id, first_name: from.first_name || "" }, code, {}).catch((e) => { console.log("start code", String(e).slice(0, 120)); return null; });
+      const full = r && ["gift", "promo", "basic", "full", "paid", "owner"].includes(r.plan);
+      note = full ? `По твоему коду открыт полный доступ${r.until ? " до " + dm(r.until) : ""}.` : r && r.promo === "used" ? "Этот код уже использован, поэтому открыт обычный пробный период: 3 дня." : r && r.promo === "expired" ? "Срок этого кода закончился, открыт обычный пробный период: 3 дня." : "Код не сработал, открыт обычный пробный период: 3 дня. Напиши мне сюда, разберемся.";
+    }
+    const hello = note ? T.startPromo(from.first_name, note) : T.start(from.first_name);
     if (WELCOME_IMG) { const r = await tg("sendPhoto", { chat_id: m.chat.id, photo: WELCOME_IMG, caption: hello, parse_mode: "HTML", reply_markup: KB }); if (r && r.ok) return r; }
     return send(m.chat.id, hello, KB);
   }

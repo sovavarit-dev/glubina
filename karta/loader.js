@@ -43,9 +43,16 @@
   window.startApp();
 
   // ---- экран входа ----
-  function showLogin(note) {
+  function showLogin(note, skipIntro) {
     const app = document.getElementById("app");
     document.body.classList.add("login-on");
+    // первый экран для гостя сайта – «Добро пожаловать на Глубину» с кнопкой «Нырнуть», дальше вход
+    let pend = false; try { const p0 = JSON.parse(ls.get("karta-login") || "null"); pend = !!(p0 && Date.now() - p0.at < 9 * 60000); } catch (e) {}
+    if (!note && !skipIntro && !pend) {
+      app.innerHTML = `<section class="login login-intro"><img class="login-i" src="img/icon-512.png" alt=""><h1>Добро пожаловать<br>на Глубину</h1><p class="login-t">Место, где можно встретиться с собой.</p><button class="login-b" id="ldive">Нырнуть</button></section>`;
+      document.getElementById("ldive").onclick = () => showLogin("", true);
+      return;
+    }
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone;
     const hint = standalone ? "" : ios
       ? "Чтобы открывать с экрана телефона: в Safari нажми «Поделиться» → «На экран Домой»."

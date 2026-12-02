@@ -1265,6 +1265,7 @@ body.login-on{background:linear-gradient(180deg,rgba(11,23,40,.15) 0%,rgba(11,23
 .login-w p{margin:0}
 .login-l{background:none;border:none;color:#F5E8D9;font:600 14px Manrope,system-ui,sans-serif;text-decoration:underline;padding:4px}
 .login-h{margin-top:auto;color:#9FB2C8;font-size:13px}
+.login-intro{justify-content:center;gap:16px}.login-intro h1{font-size:30px;line-height:1.15}.login-intro .login-b{margin-top:18px}
 .login-or{margin-top:14px;color:#9FB2C8;font-size:13px;letter-spacing:.02em}
 .login-c{width:100%;display:flex;flex-direction:column;gap:10px;align-items:center}
 .login-in{width:100%;box-sizing:border-box;background:rgba(245,232,217,.08);border:1px solid rgba(245,232,217,.25);border-radius:14px;padding:14px 16px;color:#F5E8D9;font:600 17px Manrope,system-ui,sans-serif;text-align:center;letter-spacing:.08em;text-transform:uppercase}

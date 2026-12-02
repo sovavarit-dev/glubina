@@ -988,7 +988,8 @@ window.startApp = function () {
   }
   const PROMO_UNTIL = "2026-12-30";
   function syncAccess(code) {
-    const local = () => { if (!S.access) S.access = code ? { plan: "promo", code, until: PROMO_UNTIL } : { plan: "trial", since: now(), until: now() + 3 * 86400000 }; return null; };
+    // без связи с сервером ничего не выдумываем: оставляем, что было, или пробный период
+    const local = () => { if (!S.access) S.access = { plan: "trial", since: now(), until: now() + 3 * 86400000 }; return null; };
     if (!window.KARTA_BOT || !window.KARTA_HEADERS || !(window.KARTA_HEADERS["X-Telegram-Init-Data"] || window.KARTA_HEADERS["X-Session"])) return Promise.resolve(local());
     return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify({ action: "access", code: code || "", tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })(), remind: S.remind || { on: true, morning: "09:00", evening: "21:30" } }) })
       .then((r) => r.ok ? r.json() : null).then((j) => {
@@ -1065,7 +1066,7 @@ window.startApp = function () {
     if (A.plan === "basic" || A.plan === "full" || A.plan === "paid") return (TAR[A.plan] ? TAR[A.plan].t : "Подписка") + (s && s.active && s.next ? " · продлится " + dmy(s.next) : u ? " · до " + dmy(u - 86400000) : "");
     if (A.plan === "owner") return "Полный доступ · автор";
     if (A.plan === "gift") return "Полный доступ · подарок" + (u ? " до " + dmy(u) : "");
-    if (A.plan === "promo") return "Промокод · полный доступ до 30 декабря";
+    if (A.plan === "promo") return "Промокод · полный доступ" + (u ? " до " + dmy(u) : "");
     if (A.plan === "trial") return "Пробный период" + (u ? " · до " + dmy(u) : "");
     if (A.plan === "expired") return "Доступ закончился · открыта «Моя карта»";
     return "Пробный период";
@@ -1109,7 +1110,7 @@ window.startApp = function () {
     return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
   }
   function Access() {
-    const A = S.access || { plan: "trial" }, promo = A.plan === "promo";
+    const A = S.access || { plan: "trial" }, promo = fullAcc() && A.plan !== "owner", till = A.untilTs ? " до " + dmy(A.untilTs) : "";
     const ic = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5E8D9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
     const I = { dive: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>', pod: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/>', guide: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>', music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>', book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/>', map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>', msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', aid: '<path d="M12 21s-7-4.5-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.5-9.5 9-9.5 9z"/>' };
     const row = (i, t, s2) => `<li><span class="ac-i">${ic(I[i])}</span><span><b>${t}</b>${s2 ? `<span>${s2}</span>` : ""}</span></li>`;
@@ -1117,8 +1118,8 @@ window.startApp = function () {
       ? [row("dive", "Все погружения", "циклы и практики вне циклов"), row("pod", "Все подкасты"), row("guide", "Проводник без ограничений"), row("msg", "Вопросы Насте", "4 ответа в месяц"), row("map", "Музыка, словарь, дневник и Моя карта")]
       : [row("dive", "Первое погружение", "«Точка обзора» и одно вне циклов"), row("pod", "3 выпуска подкаста", "«5 этапов на пути к себе»"), row("guide", "Проводник", "5 ответов"), row("music", "Музыка и словарь символов"), row("map", "Дневник и Моя карта"), row("aid", "Аптечка", "«Плохо, а что — не понять»")];
     app.innerHTML = `<div class="stack v-pad" style="gap:20px">
-      <div class="scr-h"><div class="cap">${promo ? "Промокод · " + esc(A.code) : "Пробный период"}</div><h1>${promo ? "Полный доступ до 30 декабря" : "3 дня, чтобы познакомиться"}</h1>
-        <p>${promo ? "Все разделы приложения и вопросы Насте. 30 декабря бот напомнит, как продлить доступ." : "Открыто главное, чтобы почувствовать, как это работает. Остальное видно и откроется с подпиской."}</p></div>
+      <div class="scr-h"><div class="cap">${promo ? (A.plan === "gift" ? "Подарок" : A.plan === "promo" ? "Промокод" : "Подписка") + (A.code ? " · " + esc(A.code) : "") : "Пробный период"}</div><h1>${promo ? "Полный доступ" + till : "3 дня, чтобы познакомиться"}</h1>
+        <p>${promo ? "Все разделы приложения и вопросы Насте." + (A.untilTs ? " Перед окончанием бот напомнит, как продлить доступ." : "") : "Открыто главное, чтобы почувствовать, как это работает. Остальное видно и откроется с подпиской."}</p></div>
       <ul class="ac-list v-panel">${list.join("")}</ul>
       <p class="small center" style="font-size:12px;margin-top:-4px">Telegram спросит, можно ли боту писать тебе: так придут ответы Насти и напоминание о конце ${promo ? "доступа" : "пробного периода"}.</p>
       <button class="btn" id="acgo">Начать</button>
@@ -3011,7 +3012,7 @@ ${b}</svg>`;
     a.blur();
   }, { passive: true });
   // доступ (пробный / промокод / подписка) сверяется с сервером при каждом запуске
-  setTimeout(() => { if (S.profile && !S.profile.minor) { const was = planNow(), lc = promoFromLink(); (lc && !fullAcc() && S._codeTried !== lc ? (S._codeTried = lc, applyCode(lc)) : syncAccess("")).then(() => { if (planNow() !== was && !PL && !document.querySelector("textarea:focus,input:focus")) render(); }); } }, 2500);
+  setTimeout(() => { if (S.profile && !S.profile.minor) { const was = planNow(), lc = promoFromLink(); syncAccess("").then(() => (lc && !fullAcc() && S._codeTried !== lc ? (S._codeTried = lc, applyCode(lc)) : null)).then(() => { if (planNow() !== was && !PL && !document.querySelector("textarea:focus,input:focus")) render(); }); } }, 2500);
   // записи: при запуске и при возвращении в приложение — забрать с сервера; при сворачивании — отправить
   const pullAndPaint = () => pullState().then((changed) => { if (changed && !PL && !document.querySelector("textarea:focus,input:focus")) render(); });
   setTimeout(pullAndPaint, 600);
