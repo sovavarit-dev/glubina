@@ -152,6 +152,7 @@ async function adminReply(token, bucket, id, text) {
 const appUrl = (q) => (process.env.APP_URL || "https://karta-glubiny-app.website.yandexcloud.net/") + (q || "");
 // кнопок под сообщениями и клавиатуры под полем нет: вход в приложение — одна кнопка «Открыть» слева от поля ввода
 const KB = { remove_keyboard: true };
+const WELCOME_IMG = ""; // картинка приветствия (jpg в публичном бакете), пока нет – приветствие уходит текстом
 const send = (chat, text, kb) => tg("sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, kb ? { reply_markup: kb } : {}));
 
 function checkInitData(initData, botToken) {
@@ -386,8 +387,10 @@ async function deleteAccount(token, bucket, user) {
 
 // ---------- тексты бота ----------
 const T = {
-  start: (name) => `${name ? esc(name) + ", з" : "З"}десь вход в «Карту Глубины».\n\nПогружения в образы, дневник снов и чувств, словарь символов и ИИ-проводник — все в одном приложении. Первые 3 дня — бесплатно.`,
-  startPromo: (name) => `${name ? esc(name) + ", з" : "З"}десь вход в «Карту Глубины».\n\nПо твоему промокоду открыт полный доступ до 30 декабря: все погружения, подкасты, Проводник и вопросы Насте.`,
+  // приветствие на /start – текст Насти от первого лица (02.12); уходит подписью под картинкой WELCOME_IMG
+  startBody: (name) => `${name ? esc(name) + ", д" : "Д"}обро пожаловать на Глубину.\n\nЯ Настя Черемных, юнгианский аналитик и символдраматист. Это приложение я собрала из того, что раз за разом работает у меня в кабинете. С ним можно заглянуть под поверхность – туда, где рождаются сны, тревоги и сценарии, которые повторяются.\n\n<b>Что тебя ждет:</b>\n– погружения в образы с моим голосом: 15 минут, и ситуация видна с другой стороны\n– Проводник на моих разборах: поможет разобрать сон, погружение и справиться с переживанием в любое время, даже в 3 часа ночи\n– словарь из почти 150 символов и дневник снов\n– Моя карта: здесь собираются твои повторяющиеся сюжеты\n– и много-много чего еще`,
+  start: (name) => T.startBody(name) + `\n\nПервые 3 дня бесплатно, без привязки карты. Нажми «Открыть» слева от поля ввода – я жду тебя там.`,
+  startPromo: (name) => T.startBody(name) + `\n\nПо твоему коду открыт полный доступ. Нажми «Открыть» слева от поля ввода – я жду тебя там.`,
   help: () => `Если что-то не работает или есть вопрос по приложению — напиши сюда, Настя прочитает и ответит.\n\nЕсли сейчас опасно — звони 112.`,
   got: `Передали Насте. Ответ придет сюда.`,
   trialSoon: `Завтра заканчивается пробный период «Карты Глубины». Все записи останутся с тобой, а чтобы погружения и Проводник оставались открыты — оформи подписку.`,
@@ -456,7 +459,9 @@ async function onUpdate(token, bucket, up) {
     if (code && isAllowed(from.id)) await tg("setChatMenuButton", { chat_id: from.id, menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl("?promo=" + code) } } });
     if (u0) { u0.chat = true; await putObj(token, bucket, key, u0); }
     else await putObj(token, bucket, key + ".chat", { chat: true, at: Date.now() });
-    return send(m.chat.id, (code ? T.startPromo(from.first_name) : T.start(from.first_name)) + "\n\nПриложение открывается кнопкой «Открыть» слева от поля ввода.", KB);
+    const hello = code ? T.startPromo(from.first_name) : T.start(from.first_name);
+    if (WELCOME_IMG) { const r = await tg("sendPhoto", { chat_id: m.chat.id, photo: WELCOME_IMG, caption: hello, parse_mode: "HTML", reply_markup: KB }); if (r && r.ok) return r; }
+    return send(m.chat.id, hello, KB);
   }
   if (/^\/help\b/.test(text) || text === "Помощь") return send(m.chat.id, T.help(), KB);
   if (/^\/podpiska\b/.test(text) || text === "Моя подписка") return send(m.chat.id, u0 ? T.sub(status(u0)) : "Открой приложение кнопкой «Открыть» слева от поля ввода — там начнется пробный период.", KB);
