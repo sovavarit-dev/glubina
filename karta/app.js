@@ -628,7 +628,7 @@ window.startApp = function () {
         <div class="small">Демо-режим (видишь только ты): перемотка времени, чтобы проверить таймеры (8 и 48 часов)</div>
         <div class="chips"><button class="chip" data-shift="8">+8 часов</button><button class="chip" data-shift="48">+48 часов</button><button class="chip" data-shift="200">пройти все циклы</button><button class="chip" data-reset="1">Начать заново</button></div>
       </div>` : `<a class="pr-link" href="#/delete" style="align-self:center;margin-top:18px;font-size:13px;color:var(--muted2)">Удалить аккаунт</a>`}
-      ${webSess() ? `<button class="btn ghost" id="logout" style="margin-top:6px">Выйти из аккаунта на этом устройстве</button>` : ""}</div>`;
+      ${webSess() ? `<p class="small" style="text-align:center;margin-top:14px">Вход через Telegram: <b>${esc((S.access && S.access.who) || (window.KARTA_WEB_USER && window.KARTA_WEB_USER.first_name) || "аккаунт")}</b></p><button class="btn ghost" id="logout" style="margin-top:6px">Выйти из аккаунта на этом устройстве</button>` : ""}</div>`;
     const push = () => { clearTimeout(Me.t); Me.t = setTimeout(() => syncAccess(""), 800); }; // время напоминаний — боту
     $("#ron").onclick = () => { if (trial) return; R.on = !R.on; save(); push(); Me(); };
     $("#avf").onchange = (e) => { const x = e.target.files && e.target.files[0]; if (!x) return; shrinkImg(x, 256, true).then((d) => { S.profile.avatar = d; save(); Me(); }).catch(() => toast("Не получилось открыть фото")); };
@@ -994,7 +994,7 @@ window.startApp = function () {
     return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify({ action: "access", code: code || "", tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })(), remind: S.remind || { on: true, morning: "09:00", evening: "21:30" } }) })
       .then((r) => r.ok ? r.json() : null).then((j) => {
         if (!j || !j.plan) return local();
-        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin }; keep(); return j;
+        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin, who: j.who || "" }; keep(); return j;
       }).catch(local);
   }
   // применить код (подарок или промокод) уже после знакомства: из ссылки бота или вручную в «Подписке»

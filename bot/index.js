@@ -233,7 +233,8 @@ async function access(token, bucket, user, rawCode, extra) {
     if (extra && okTz(extra.tz)) o.tz = extra.tz;
     if (extra && extra.remind && typeof extra.remind === "object") { const rr = extra.remind; o.remind = { on: rr.on !== false, morning: hm(rr.morning) !== null ? rr.morning : "09:00", evening: hm(rr.evening) !== null ? rr.evening : "21:30" }; }
     await putObj(token, bucket, ukey(user.id), o);
-    return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true };
+    if (user.username) o.username = user.username;
+    return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true, who: o.username ? "@" + o.username : o.name || "" };
   }
   let u = await getObj(token, bucket, ukey(user.id));
   if (!u) { // новый человек; если раньше удалял аккаунт — пробный период уже был
@@ -256,14 +257,14 @@ async function access(token, bucket, user, rawCode, extra) {
       else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); u.promo = code; u.promoAt = t; promo = "ok"; notifyNastya(`Промокод ${code} применен: ${esc(user.first_name || "")} (id ${user.id})`); }
     }
   }
-  u.name = user.first_name || u.name || ""; u.lastSeen = t; if (user.web) u.webAt = t;
+  u.name = user.first_name || u.name || ""; u.lastSeen = t; if (user.web) u.webAt = t; if (user.username) u.username = user.username;
   if (extra && okTz(extra.tz)) u.tz = extra.tz;
   if (extra && extra.remind && typeof extra.remind === "object") {
     const r = extra.remind;
     u.remind = { on: r.on !== false, morning: hm(r.morning) !== null ? r.morning : "09:00", evening: hm(r.evening) !== null ? r.evening : "21:30" };
   }
   await putObj(token, bucket, ukey(user.id), u);
-  return Object.assign(status(u, t), { promo, sub: subView(u), admin: isAdmin(user) || undefined });
+  return Object.assign(status(u, t), { promo, sub: subView(u), admin: isAdmin(user) || undefined, who: u.username ? "@" + u.username : u.name || "" });
 }
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 function notifyNastya(text) { if (process.env.NASTYA_ID) send(process.env.NASTYA_ID, text).catch(() => {}); }
@@ -492,7 +493,8 @@ async function onUpdate(token, bucket, up) {
     else await putObj(token, bucket, key + ".chat", { chat: true, at: Date.now() });
     // код из ссылки применяем сразу на сервере (по Telegram ID), не дожидаясь приложения
     let note = "";
-    if (code && isAllowed(from.id)) {
+    if (code && isAdmin(from)) note = "Это аккаунт автора: у тебя и так полный доступ. Код не потрачен, его можно отдать.";
+    else if (code && isAllowed(from.id)) {
       await tg("setChatMenuButton", { chat_id: from.id, menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl("?promo=" + code) } } });
       const r = await access(token, bucket, { id: from.id, first_name: from.first_name || "" }, code, {}).catch((e) => { console.log("start code", String(e).slice(0, 120)); return null; });
       const full = r && ["gift", "promo", "basic", "full", "paid", "owner"].includes(r.plan);
