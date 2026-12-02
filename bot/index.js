@@ -542,7 +542,8 @@ async function setup() {
   const a = L.length ? await tg("setChatMenuButton", { menu_button: { type: "commands" } }) : await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   for (const id of L) await tg("setChatMenuButton", { chat_id: Number(id), menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "vhod", description: "Код для входа на сайте" }, { command: "max", description: "Связать с MAX" }, { command: "help", description: "Помощь" }] });
-  const c = await tg("setMyDescription", { description: "Погружения в образы, дневник снов и чувств, словарь символов и Проводник. Автор — юнгианский аналитик и символдраматист Настя Черемных. Первые 3 дня бесплатно." });
+  const c = await tg("setMyDescription", { description: "Карта Глубины – приложение юнгианского аналитика Насти Черемных: погружения в образы, дневник снов, словарь символов и Проводник, который поможет разобрать сон или переживание.\n\nПервые 3 дня бесплатно.\n\nСайт, работает без VPN: kartaglubiny.ru\nМы в MAX: max.ru/" + MAX_BOT + "\n\nПоделись с тем, кому сейчас это откликнется." });
+  await tg("setMyShortDescription", { short_description: "Погружения, сны и Проводник от юнгианского аналитика. Сайт: kartaglubiny.ru · MAX: max.ru/" + MAX_BOT });
   return { menu: a.ok, commands: b.ok, description: c.ok };
 }
 
