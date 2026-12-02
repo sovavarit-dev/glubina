@@ -1048,7 +1048,7 @@ window.startApp = function () {
     const A = S.access || {}, s = A.sub, u = A.untilTs;
     if (A.plan === "basic" || A.plan === "full" || A.plan === "paid") return (TAR[A.plan] ? TAR[A.plan].t : "Подписка") + (s && s.active && s.next ? " · продлится " + dmy(s.next) : u ? " · до " + dmy(u - 86400000) : "");
     if (A.plan === "owner") return "Полный доступ · автор";
-    if (A.plan === "gift") return "Полный доступ · подарок";
+    if (A.plan === "gift") return "Полный доступ · подарок" + (u ? " до " + dmy(u) : "");
     if (A.plan === "promo") return "Промокод · полный доступ до 30 декабря";
     if (A.plan === "trial") return "Пробный период" + (u ? " · до " + dmy(u) : "");
     if (A.plan === "expired") return "Доступ закончился · открыта «Моя карта»";

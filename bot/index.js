@@ -197,9 +197,10 @@ const promoEnd = () => new Date((process.env.PROMO_UNTIL || "2026-12-30") + "T23
 const ukey = (id) => "users/" + String(id).replace(/\D/g, "") + ".json";
 // подарочные коды — в закрытом хранилище promo/gift.json ({"КОД": {note}}), бессрочный полный доступ, один код — один человек
 const giftCodes = async (token, bucket) => { const g = await getObj(token, bucket, "promo/gift.json").catch(() => null); return g && typeof g === "object" ? g : {}; };
+const giftActive = (u, t) => !!u.gift && (!u.giftUntil || (t || Date.now()) < u.giftUntil);
 function status(u, t) {
   t = t || Date.now();
-  if (u.gift) return { plan: "gift", until: null, code: u.gift };
+  if (giftActive(u, t)) return { plan: "gift", until: u.giftUntil || null, code: u.gift };
   if (u.paidUntil && t < u.paidUntil) return { plan: u.tariff || "paid", until: u.paidUntil };
   if (u.promo && t < promoEnd()) return { plan: "promo", until: promoEnd(), code: u.promo };
   if (t < u.firstSeen + TRIAL_DAYS * DAY) return { plan: "trial", until: u.firstSeen + TRIAL_DAYS * DAY };
@@ -224,12 +225,12 @@ async function access(token, bucket, user, rawCode, extra) {
   }
   const code = normCode(rawCode);
   let promo = null;
-  const gifts = code && !u.gift ? await giftCodes(token, bucket) : {};
-  if (code && !u.gift && gifts[code]) {
+  const gifts = code && !giftActive(u, t) ? await giftCodes(token, bucket) : {};
+  if (code && !giftActive(u, t) && gifts[code]) {
     const reg = (await getObj(token, bucket, "promo/used.json")) || {};
     if (reg[code] && String(reg[code]) !== String(user.id)) promo = "used";
-    else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); u.gift = code; u.giftAt = t; promo = "ok"; notifyNastya(`Подарочный код ${code} применен: ${esc(user.first_name || "")} (id ${user.id}). Полный доступ без срока.`); }
-  } else if (code && !u.promo && !u.gift) {
+    else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); const gu = gifts[code].until ? new Date(gifts[code].until + "T23:59:59+03:00").getTime() : 0; u.gift = code; u.giftAt = t; if (gu) u.giftUntil = gu; else delete u.giftUntil; promo = "ok"; notifyNastya(`Подарочный код ${code} применен: ${esc(user.first_name || "")} (id ${user.id}). Полный доступ ${gu ? "до " + dm(gu) : "без срока"}.`); }
+  } else if (code && !u.promo && !giftActive(u, t)) {
     if (!codes().includes(code)) promo = "unknown";
     else if (t > promoEnd()) promo = "expired";
     else {
@@ -398,7 +399,7 @@ const T = {
   promoEnd: `Бесплатный период закончился. Спасибо, что декабрь прошел вместе с «Картой Глубины». Продлить доступ можно в приложении.`,
   morning: `Доброе утро. Если снился сон — запиши, пока он не растаял. Символ дня уже ждет.`,
   evening: `Как ты? Пара слов о дне — и его можно отпускать.`,
-  sub: (s) => s.plan === "trial" ? `Пробный период до ${dm(s.until)}.` : s.plan === "promo" ? `Полный доступ по промокоду до ${dm(s.until)}.` : s.plan === "gift" ? `Полный доступ в подарок, без срока.` : s.plan === "expired" ? `Доступ закончился. Записи сохранены, продлить можно в приложении.` : `Подписка до ${dm(s.until)}.`,
+  sub: (s) => s.plan === "trial" ? `Пробный период до ${dm(s.until)}.` : s.plan === "promo" ? `Полный доступ по промокоду до ${dm(s.until)}.` : s.plan === "gift" ? (s.until ? `Полный доступ в подарок до ${dm(s.until)}.` : `Полный доступ в подарок, без срока.`) : s.plan === "expired" ? `Доступ закончился. Записи сохранены, продлить можно в приложении.` : `Подписка до ${dm(s.until)}.`,
 };
 
 // ---------- вебхук ----------
