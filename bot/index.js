@@ -152,7 +152,7 @@ async function adminReply(token, bucket, id, text) {
 const appUrl = (q) => (process.env.APP_URL || "https://karta-glubiny-app.website.yandexcloud.net/") + (q || "");
 // кнопок под сообщениями и клавиатуры под полем нет: вход в приложение — одна кнопка «Открыть» слева от поля ввода
 const KB = { remove_keyboard: true };
-const WELCOME_IMG = ""; // картинка приветствия (jpg в публичном бакете), пока нет – приветствие уходит текстом
+const WELCOME_IMG = "https://karta-glubiny-app.website.yandexcloud.net/img/bot/welcome.jpg"; // картинка приветствия; если Telegram ее не взял – приветствие уходит текстом
 const send = (chat, text, kb) => tg("sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, kb ? { reply_markup: kb } : {}));
 
 function checkInitData(initData, botToken) {
