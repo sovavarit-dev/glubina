@@ -153,6 +153,15 @@ const appUrl = (q) => (process.env.APP_URL || "https://karta-glubiny-app.website
 // кнопок под сообщениями и клавиатуры под полем нет: вход в приложение — одна кнопка «Открыть» слева от поля ввода
 const KB = { remove_keyboard: true };
 const WELCOME_IMG = "https://karta-glubiny-app.website.yandexcloud.net/img/bot/welcome.jpg"; // картинка приветствия; если Telegram ее не взял – приветствие уходит текстом
+// «Глубина на экране телефона без VPN»: на следующий день после первого входа, 12:00–20:00 по времени человека, один раз, если он еще не заходил на сайт
+const SITE = "https://kartaglubiny.ru";
+const HS_IMG = { ios: "https://karta-glubiny-app.website.yandexcloud.net/img/bot/hs-ios.jpg", and: "https://karta-glubiny-app.website.yandexcloud.net/img/bot/hs-android.jpg" };
+const HS_TEXT = `<b>Как открыть Глубину без VPN</b>\n\n«Карту Глубины» можно поставить на экран телефона, как обычное приложение. Открывается в одно касание и всегда под рукой.\n\nВыбери свой телефон – покажу, как поставить за минуту:`;
+const HS_KB = { inline_keyboard: [[{ text: "iPhone", callback_data: "hs:ios" }, { text: "Android", callback_data: "hs:and" }]] };
+const HS_CAP = {
+  ios: `<b>iPhone: 3 шага</b>\n1. Нажми «Скопировать адрес», открой <b>Safari</b> и вставь его в строку адреса.\n2. На сайте нажми «Нырнуть» → «Получить код в Telegram», вставь код и войди.\n3. Поставь значок на экран «Домой», как на картинке.`,
+  and: `<b>Android: 3 шага</b>\n1. Нажми «Скопировать адрес», открой <b>Chrome</b> и вставь его в строку адреса.\n2. На сайте нажми «Нырнуть» → «Получить код в Telegram», вставь код и войди.\n3. Поставь значок на главный экран, как на картинке.`,
+};
 const send = (chat, text, kb) => tg("sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, kb ? { reply_markup: kb } : {}));
 
 function checkInitData(initData, botToken) {
@@ -247,7 +256,7 @@ async function access(token, bucket, user, rawCode, extra) {
       else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); u.promo = code; u.promoAt = t; promo = "ok"; notifyNastya(`Промокод ${code} применен: ${esc(user.first_name || "")} (id ${user.id})`); }
     }
   }
-  u.name = user.first_name || u.name || ""; u.lastSeen = t;
+  u.name = user.first_name || u.name || ""; u.lastSeen = t; if (user.web) u.webAt = t;
   if (extra && okTz(extra.tz)) u.tz = extra.tz;
   if (extra && extra.remind && typeof extra.remind === "object") {
     const r = extra.remind;
@@ -421,6 +430,14 @@ async function onUpdate(token, bucket, up) {
     await putObj(token, bucket, "news/draft.json", {});
     return tg("editMessageText", { chat_id: msg.chat && msg.chat.id, message_id: msg.message_id, text: out, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
   }
+  if (cq && cq.from && /^hs:(ios|and)$/.test(cq.data || "")) {
+    const os = cq.data.slice(3);
+    await tg("answerCallbackQuery", { callback_query_id: cq.id });
+    const kb = { inline_keyboard: [[{ text: "Скопировать адрес", copy_text: { text: SITE } }]] };
+    const r = await tg("sendPhoto", { chat_id: cq.from.id, photo: HS_IMG[os], caption: HS_CAP[os], parse_mode: "HTML", reply_markup: kb });
+    if (!r || !r.ok) return send(cq.from.id, HS_CAP[os] + `\n\nАдрес: ${SITE}`, kb);
+    return r;
+  }
   if (cq && cq.from && /^login:/.test(cq.data || "")) {
     const nonce = cq.data.slice(6), msg = cq.message || {};
     if (!okNonce(nonce) || !isAllowed(cq.from.id)) return tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Вход пока закрыт" });
@@ -560,6 +577,8 @@ async function remind(token, bucket) {
         const tf = TARIFFS[u.tariff] || TARIFFS.basic, nx = u.sub.next;
         out.push([`${dm(nx)} продлится подписка «${tf.name}» — ${tf.price} ₽. Отменить продление можно в личном кабинете на сайте kartaglubiny.ru.`, null, () => { u.sent.preCharge = nx; }]);
       }
+      // ярлык на экран телефона (без VPN) – на следующий день, один раз, если на сайт еще не заходил
+      if (!u.webAt && !u.sent.hs && u.firstSeen && t - u.firstSeen > 20 * 3600000 && L.min >= 12 * 60 && L.min < 20 * 60) out.push([HS_TEXT, null, () => { u.sent.hs = t; }, HS_KB]);
       // конец пробного периода и промокода
       const trialEnd = u.firstSeen + TRIAL_DAYS * DAY, paid = u.paidUntil && t < u.paidUntil;
       if (!paid && !u.promo && t > trialEnd - DAY && t < trialEnd && !u.sent.trialSoon) out.push([T.trialSoon, "Открыть приложение", () => { u.sent.trialSoon = t; }]);
@@ -567,8 +586,8 @@ async function remind(token, bucket) {
       else if (!paid && u.promo && t >= promoEnd() - 12 * 3600000 && !u.sent.promoEnd) out.push([T.promoEnd, "Открыть приложение", () => { u.sent.promoEnd = t; }]);
     }
     if (!out.length) continue;
-    for (const [text, btn, mark] of out) {
-      const r = await send(u.id, text, KB);
+    for (const [text, btn, mark, kb] of out) {
+      const r = await send(u.id, text, kb || KB);
       if (r && r.ok) sent++; else u.sent.lastFail = ((r && r.description) || "fail").slice(0, 80);
       if (mark) mark();
     }
