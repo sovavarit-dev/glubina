@@ -183,6 +183,14 @@ function checkSession(s) {
   if (calc.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(calc), Buffer.from(sig))) return null;
   try { const j = JSON.parse(Buffer.from(body.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")); return j.id && j.exp > Date.now() ? { id: j.id, first_name: j.n || "", start_param: "", web: true } : null; } catch (e) { return null; }
 }
+// код для входа на сайте: бот присылает XXXX-XXXX, человек вводит его на сайте (если переход из Telegram обратно в браузер не сработал)
+const CODE_ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const normLoginCode = (c) => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+async function newLoginCode(token, bucket, from) {
+  let c = ""; const rnd = crypto.randomBytes(8); for (let i = 0; i < 8; i++) c += CODE_ABC[rnd[i] % CODE_ABC.length];
+  await putObj(token, bucket, "logincode/" + c + ".json", { id: from.id, name: from.first_name || "", at: Date.now() });
+  return c.slice(0, 4) + "-" + c.slice(4);
+}
 const okNonce = (n) => /^[A-Za-z0-9_-]{16,48}$/.test(String(n || ""));
 
 // ---------- доступ ----------
@@ -417,7 +425,8 @@ async function onUpdate(token, bucket, up) {
     const nonce = cq.data.slice(6), msg = cq.message || {};
     if (!okNonce(nonce) || !isAllowed(cq.from.id)) return tg("answerCallbackQuery", { callback_query_id: cq.id, text: "Вход пока закрыт" });
     await putObj(token, bucket, "login/" + nonce + ".json", { id: cq.from.id, name: cq.from.first_name || "", at: Date.now() });
-    return tg("editMessageText", { chat_id: msg.chat && msg.chat.id, message_id: msg.message_id, text: "Готово. Вернись на сайт — вход выполнится сам (если нет — нажми там «Проверить вход»).", reply_markup: { inline_keyboard: [] } });
+    const lc = await newLoginCode(token, bucket, cq.from);
+    return tg("editMessageText", { chat_id: msg.chat && msg.chat.id, message_id: msg.message_id, parse_mode: "HTML", text: `Готово. Вернись на сайт – вход выполнится сам.\n\nЕсли не получилось, введи на сайте код: <code>${lc}</code>\n(нажми на код, чтобы скопировать; действует 10 минут, никому его не передавай)`, reply_markup: { inline_keyboard: [] } });
   }
   const m = up.message; if (!m || !m.chat || m.chat.type !== "private" || !m.from) return;
   const text = String(m.text || "").trim(), from = m.from;
@@ -447,6 +456,11 @@ async function onUpdate(token, bucket, up) {
     if (/^\/start\b/.test(text)) return send(m.chat.id, `${from.first_name ? esc(from.first_name) + ", п" : "П"}риложение «Карта Глубины» скоро откроется. Напишем сюда, когда можно будет зайти.`, { remove_keyboard: true });
     if (process.env.NASTYA_ID && text && !/^\//.test(text)) { const r = await tg("forwardMessage", { chat_id: process.env.NASTYA_ID, from_chat_id: m.chat.id, message_id: m.message_id }); const ib = await inboxSave(token, bucket, from, text); if (r && r.ok) { await putObj(token, bucket, "support/" + r.result.message_id + ".json", { user: from.id, at: Date.now(), inbox: ib }); } return send(m.chat.id, T.got); }
     return;
+  }
+  if (/^\/vhod\b/.test(text) || /^\/start\s+vhod\b/.test(text) || text === "Вход на сайте") {
+    if (!isAllowed(from.id)) return send(m.chat.id, "Вход на сайте пока закрыт.", KB);
+    const lc = await newLoginCode(token, bucket, from);
+    return send(m.chat.id, `Код для входа на сайте kartaglubiny.ru:\n\n<code>${lc}</code>\n\nНажми на код, чтобы скопировать, и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, KB);
   }
   if (/^\/start\s+login_/.test(text)) {
     const nonce = text.split(/\s+/)[1].slice(6);
@@ -494,7 +508,7 @@ async function setup() {
   // при закрытом доступе кнопка «Открыть» — только у разрешенных, у остальных — обычное меню команд
   const a = L.length ? await tg("setChatMenuButton", { menu_button: { type: "commands" } }) : await tg("setChatMenuButton", { menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
   for (const id of L) await tg("setChatMenuButton", { chat_id: Number(id), menu_button: { type: "web_app", text: "Открыть", web_app: { url: appUrl() } } });
-  const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "help", description: "Помощь" }] });
+  const b = await tg("setMyCommands", { commands: [{ command: "start", description: "Приложение" }, { command: "podpiska", description: "Моя подписка" }, { command: "vhod", description: "Код для входа на сайте" }, { command: "help", description: "Помощь" }] });
   const c = await tg("setMyDescription", { description: "Погружения в образы, дневник снов и чувств, словарь символов и Проводник. Автор — юнгианский аналитик и символдраматист Настя Черемных. Первые 3 дня бесплатно." });
   return { menu: a.ok, commands: b.ok, description: c.ok };
 }
@@ -608,6 +622,18 @@ module.exports.handler = async function (event, context) {
       if (!isAllowed(L.id)) return reply(200, { error: "closed" }, origin);
       return reply(200, { session: makeSession(L.id, L.name), name: L.name }, origin);
     } catch (e) { console.log("login", String(e).slice(0, 200)); return reply(502, { error: "storage" }, origin); }
+  }
+  // сайт: вход по коду из бота (/vhod или после «Войти на сайте»)
+  if (b.action === "login_code") {
+    const c = normLoginCode(b.code); if (c.length !== 8) return reply(200, { error: "bad_code" }, origin);
+    try {
+      const k = "logincode/" + c + ".json", L = await getObj(token, bucket, k);
+      if (!L) return reply(200, { error: "bad_code" }, origin);
+      if (L.used || Date.now() - L.at > 10 * 60000) return reply(200, { error: "expired" }, origin);
+      await putObj(token, bucket, k, { used: true, at: L.at });
+      if (!isAllowed(L.id)) return reply(200, { error: "closed" }, origin);
+      return reply(200, { session: makeSession(L.id, L.name), name: L.name }, origin);
+    } catch (e) { console.log("logincode", String(e).slice(0, 200)); return reply(502, { error: "storage" }, origin); }
   }
   // запрос приложения: из Telegram (initData) или с сайта (сессия)
   const user = checkInitData(h["X-Telegram-Init-Data"] || h["x-telegram-init-data"] || "", process.env.BOT_TOKEN) || checkSession(h["X-Session"] || h["x-session"] || "");

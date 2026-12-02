@@ -3045,7 +3045,13 @@ ${b}</svg>`;
     try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
     try { tg.ready(); tg.expand(); tg.setHeaderColor && tg.setHeaderColor("#0F1E33"); tg.setBackgroundColor && tg.setBackgroundColor("#0F1E33"); tg.BackButton.onClick(() => history.back()); } catch (e) {}
   }
-  render();
+  // новый вход на этом устройстве (сайт по сессии или Telegram на новом телефоне): сначала забираем записи с сервера,
+  // анкету показываем, только если там правда пусто — иначе человек видит «регистрацию» и может затереть свои записи
+  if (canPull() && !S.profile) {
+    app.innerHTML = `<div class="stack" style="padding-top:38vh;align-items:center;text-align:center;gap:10px"><p class="lead">Загружаю твои записи…</p></div>`;
+    let painted = false; const paint = () => { if (!painted) { painted = true; render(); } };
+    pullState().then(paint, paint); setTimeout(paint, 8000);
+  } else render();
 };
 
 /* запрет масштабирования: iOS игнорирует user-scalable=no, поэтому гасим жесты вручную */

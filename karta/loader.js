@@ -53,7 +53,7 @@
     app.innerHTML = `<section class="login">
       <img class="login-i" src="img/icon-512.png" alt="">
       <h1>Карта Глубины</h1>
-      <p class="login-t">Вход через Telegram-бота. Открой бота, нажми «Войти на сайте» и вернись сюда. Вход сохранится на этом устройстве.</p>
+      <p class="login-t">Вход через Telegram-бота: твои записи из Telegram откроются и здесь. Вход сохранится на этом устройстве.</p>
       ${note ? `<p class="login-n">${note}</p>` : ""}
       <button class="login-b" id="lgo">Войти через Telegram</button>
       <div class="login-w" id="lw" hidden>
@@ -61,6 +61,12 @@
         <button class="login-l" id="lchk">Проверить вход</button>
         <a class="login-l" id="lagain" href="#">Открыть бота еще раз</a>
       </div>
+      <div class="login-or">или по коду из бота</div>
+      <form class="login-c" id="lcf">
+        <input class="login-in" id="lcode" placeholder="Код из бота, например AB3K-9MZQ" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12">
+        <button class="login-b login-b2" type="submit">Войти по коду</button>
+        <a class="login-l" href="https://t.me/${botName}?start=vhod" target="_blank" rel="noopener">Получить код в боте</a>
+      </form>
       ${hint ? `<p class="login-h">${hint}</p>` : ""}
     </section>`;
     let nonce = "", timer = null, until = 0;
@@ -88,6 +94,17 @@
       wait(); open();
     };
     document.getElementById("lchk").onclick = check;
+    document.getElementById("lcf").onsubmit = async (e) => {
+      e.preventDefault();
+      const code = document.getElementById("lcode").value.trim();
+      if (code.replace(/[^A-Za-z0-9]/g, "").length !== 8) return alertNote("В коде 8 знаков, например AB3K-9MZQ.");
+      try {
+        const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login_code", code }) });
+        const j = await r.json();
+        if (j.session) { ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); ls.set("karta-login", ""); history.replaceState(null, "", location.pathname + "#/"); location.reload(); }
+        else alertNote(j.error === "expired" ? "Код устарел. Получи новый в боте." : j.error === "closed" ? "Приложение пока открыто не всем." : "Код не подошел. Проверь его или получи новый в боте.");
+      } catch (err) { alertNote("Нет связи. Попробуй еще раз."); }
+    };
     document.getElementById("lagain").onclick = (e) => { e.preventDefault(); open(); };
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
     if (nonce) { wait(); check(); }
