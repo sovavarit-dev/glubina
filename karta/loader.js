@@ -47,7 +47,7 @@
     const app = document.getElementById("app");
     document.body.classList.add("login-on");
     // первый экран для гостя сайта – «Добро пожаловать на Глубину» с кнопкой «Нырнуть», дальше вход
-    let pend = false; try { const p0 = JSON.parse(ls.get("karta-login") || "null"); pend = !!(p0 && Date.now() - p0.at < 9 * 60000); } catch (e) {}
+    let pend = false; try { pend = Date.now() - Number(ls.get("karta-code-step") || 0) < 10 * 60000; } catch (e) {}
     if (!note && !skipIntro && !pend) {
       app.innerHTML = `<section class="login login-intro"><img class="login-i" src="img/icon-512.png" alt=""><h1>Добро пожаловать<br>на Глубину</h1><p class="login-t">Место, где можно встретиться с собой.</p><button class="login-b" id="ldive">Нырнуть</button></section>`;
       document.getElementById("ldive").onclick = () => showLogin("", true);
@@ -57,63 +57,47 @@
     const hint = standalone ? "" : ios
       ? "Чтобы открывать с экрана телефона: в Safari нажми «Поделиться» → «На экран Домой»."
       : "Чтобы открывать с экрана телефона: в Chrome нажми ⋮ → «Добавить на главный экран».";
-    app.innerHTML = `<section class="login">
-      <img class="login-i" src="img/icon-512.png" alt="">
-      <h1>Карта Глубины</h1>
-      <p class="login-t">Вход через Telegram-бота: твои записи из Telegram откроются и здесь. Вход сохранится на этом устройстве.</p>
-      ${note ? `<p class="login-n">${note}</p>` : ""}
-      <button class="login-b" id="lgo">Войти через Telegram</button>
-      <div class="login-w" id="lw" hidden>
-        <p>Ждем подтверждения в Telegram…</p>
-        <button class="login-l" id="lchk">Проверить вход</button>
-        <a class="login-l" id="lagain" href="#">Открыть бота еще раз</a>
-      </div>
-      <div class="login-or">или по коду из бота</div>
-      <form class="login-c" id="lcf">
-        <input class="login-in" id="lcode" placeholder="Код из бота, например AB3K-9MZQ" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12">
-        <button class="login-b login-b2" type="submit">Войти по коду</button>
-        <a class="login-l" href="https://t.me/${botName}?start=vhod" target="_blank" rel="noopener">Получить код в боте</a>
-      </form>
-      ${hint ? `<p class="login-h">${hint}</p>` : ""}
-    </section>`;
-    let nonce = "", timer = null, until = 0;
-    try { const p = JSON.parse(ls.get("karta-login") || "null"); if (p && Date.now() - p.at < 9 * 60000) { nonce = p.n; until = p.at + 10 * 60000; } } catch (e) {}
-    const link = () => "https://t.me/" + botName + "?start=login_" + nonce;
-    const open = () => { const deep = "tg://resolve?domain=" + botName + "&start=login_" + nonce; location.href = deep; setTimeout(() => { if (document.visibilityState === "visible") window.open(link(), "_blank"); }, 1200); };
-    const wait = () => { document.getElementById("lw").hidden = false; document.getElementById("lagain").href = link(); clearInterval(timer); timer = setInterval(check, 2000); };
-    async function check() {
-      if (!nonce || Date.now() > until) { clearInterval(timer); return; }
-      if (document.visibilityState === "hidden") return;
-      try {
-        const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login_check", nonce }) });
-        const j = await r.json();
-        if (j.session) { clearInterval(timer); ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); ls.set("karta-login", ""); history.replaceState(null, "", location.pathname + "#/"); location.reload(); }
-        else if (j.error) { clearInterval(timer); ls.set("karta-login", ""); nonce = ""; document.getElementById("lw").hidden = true; alertNote(j.error === "closed" ? "Приложение пока открыто не всем." : "Ссылка устарела, нажми «Войти через Telegram» еще раз."); }
-      } catch (e) {}
-    }
-    function alertNote(t) { let n = app.querySelector(".login-n"); if (!n) { n = document.createElement("p"); n.className = "login-n"; app.querySelector(".login-t").after(n); } n.textContent = t; }
-    document.getElementById("lgo").onclick = () => {
-      if (!nonce) {
-        const a = new Uint8Array(16); crypto.getRandomValues(a);
-        nonce = btoa(String.fromCharCode.apply(null, a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-        until = Date.now() + 10 * 60000; ls.set("karta-login", JSON.stringify({ n: nonce, at: Date.now() }));
+    // вход по коду: 1) выбрать, где получить код (Telegram, скоро MAX); 2) вставить код. Шаг 2 помнится 10 минут.
+    let step = 1; try { if (Date.now() - Number(ls.get("karta-code-step") || 0) < 10 * 60000) step = 2; } catch (e) {}
+    const tgLink = "https://t.me/" + botName + "?start=vhod";
+    const draw = (msg) => {
+      app.innerHTML = `<section class="login">
+        <img class="login-i" src="img/icon-512.png" alt="">
+        <h1>Карта Глубины</h1>
+        ${step === 1 ? `<p class="login-t">Вход по коду. Бот пришлет его за секунду, а вход сохранится на этом устройстве. Твои записи из Telegram откроются и здесь.</p>
+          ${msg ? `<p class="login-n">${msg}</p>` : ""}
+          <button class="login-b" id="ltg">Получить код в Telegram</button>
+          <button class="login-b login-b2" disabled>Получить код в MAX · скоро</button>
+          <button class="login-l" id="lhave">У меня уже есть код</button>`
+        : `<p class="login-t">Вставь код из бота. Он выглядит так: AB3K-9MZQ и действует 10 минут.</p>
+          ${msg ? `<p class="login-n">${msg}</p>` : ""}
+          <form class="login-c" id="lcf">
+            <input class="login-in" id="lcode" placeholder="Код из бота" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12">
+            <button class="login-b" type="submit">Войти</button>
+          </form>
+          <a class="login-l" id="lagain" href="${tgLink}" target="_blank" rel="noopener">Получить новый код в Telegram</a>
+          <button class="login-l" id="lback">Назад</button>`}
+        ${hint ? `<p class="login-h">${hint}</p>` : ""}
+      </section>`;
+      const toStep2 = () => { step = 2; ls.set("karta-code-step", String(Date.now())); draw(); setTimeout(() => { const f = document.getElementById("lcode"); if (f) f.focus(); }, 50); };
+      if (step === 1) {
+        document.getElementById("ltg").onclick = () => { const w = window.open(tgLink, "_blank"); if (!w) location.href = tgLink; toStep2(); };
+        document.getElementById("lhave").onclick = toStep2;
+        return;
       }
-      wait(); open();
+      document.getElementById("lback").onclick = () => { step = 1; ls.set("karta-code-step", ""); draw(); };
+      document.getElementById("lcf").onsubmit = async (e) => {
+        e.preventDefault();
+        const code = document.getElementById("lcode").value.trim();
+        if (code.replace(/[^A-Za-z0-9]/g, "").length !== 8) return draw("В коде 8 знаков, например AB3K-9MZQ.");
+        try {
+          const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login_code", code }) });
+          const j = await r.json();
+          if (j.session) { ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); ls.set("karta-code-step", ""); history.replaceState(null, "", location.pathname + "#/"); location.reload(); }
+          else draw(j.error === "expired" ? "Код устарел. Получи новый в боте." : j.error === "closed" ? "Приложение пока открыто не всем." : "Код не подошел. Проверь его или получи новый.");
+        } catch (err) { draw("Нет связи. Попробуй еще раз."); }
+      };
     };
-    document.getElementById("lchk").onclick = check;
-    document.getElementById("lcf").onsubmit = async (e) => {
-      e.preventDefault();
-      const code = document.getElementById("lcode").value.trim();
-      if (code.replace(/[^A-Za-z0-9]/g, "").length !== 8) return alertNote("В коде 8 знаков, например AB3K-9MZQ.");
-      try {
-        const r = await fetch(bot, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login_code", code }) });
-        const j = await r.json();
-        if (j.session) { ls.set("karta-session", j.session); ls.set("karta-session-name", j.name || ""); ls.set("karta-login", ""); history.replaceState(null, "", location.pathname + "#/"); location.reload(); }
-        else alertNote(j.error === "expired" ? "Код устарел. Получи новый в боте." : j.error === "closed" ? "Приложение пока открыто не всем." : "Код не подошел. Проверь его или получи новый в боте.");
-      } catch (err) { alertNote("Нет связи. Попробуй еще раз."); }
-    };
-    document.getElementById("lagain").onclick = (e) => { e.preventDefault(); open(); };
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
-    if (nonce) { wait(); check(); }
+    draw(note);
   }
 })();
