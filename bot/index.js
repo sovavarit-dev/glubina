@@ -646,6 +646,8 @@ module.exports.handler = async function (event, context) {
   const user = checkInitData(h["X-Telegram-Init-Data"] || h["x-telegram-init-data"] || "", process.env.BOT_TOKEN) || checkSession(h["X-Session"] || h["x-session"] || "");
   if (!user) return reply(401, { error: "open_in_telegram" }, origin);
   if (!isAllowed(user.id)) return reply(403, { error: "closed", plan: "closed" }, origin);
+  // для Проводника (karta-api): кто стоит за сессией сайта
+  if (b.action === "whoami") return reply(200, { id: user.id, first_name: user.first_name || "" }, origin);
   if (b.action === "bug") return reply(200, await bugReport(token, bucket, user, b), origin);
   if (/^admin_/.test(b.action || "")) {
     if (!isAdmin(user)) return reply(403, { error: "forbidden" }, origin);
