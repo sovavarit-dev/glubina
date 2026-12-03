@@ -162,6 +162,13 @@ const HS_CAP = {
   ios: `<b>iPhone: 3 шага</b>\n1. Нажми «Скопировать адрес», открой <b>Safari</b> и вставь его в строку адреса.\n2. Поставь значок на экран «Домой», как на картинке.\n3. Открой Глубину <b>со значка</b>, нажми «Нырнуть» → «Получить код в Telegram», вставь код и войди. Это нужно один раз: дальше значок открывается сразу.`,
   and: `<b>Android: 3 шага</b>\n1. Нажми «Скопировать адрес», открой <b>Chrome</b> и вставь его в строку адреса.\n2. Поставь значок на главный экран, как на картинке.\n3. Открой Глубину <b>со значка</b>, нажми «Нырнуть» → «Получить код в Telegram», вставь код и войди. Это нужно один раз: дальше значок открывается сразу.`,
 };
+// то же для MAX: без VPN, вход по коду из MAX, честно про Wi-Fi (сайт пока не в «белом списке» мобильного интернета)
+const HSM_TEXT = `<b>Как попасть в Глубину напрямую</b>\n\nГлубину можно поставить на экран телефона, как обычное приложение: открывается в одно касание, без MAX.\n\nСо значка Глубина пока открывается только через Wi‑Fi. В дороге, на мобильном интернете, заходи сюда, в MAX.\n\nВыбери свой телефон – покажу, как поставить за минуту:`;
+const HSM_KB = { inline_keyboard: [[{ text: "iPhone", callback_data: "hsm:ios" }, { text: "Android", callback_data: "hsm:and" }]] };
+const HSM_CAP = {
+  ios: HS_CAP.ios.replace("«Получить код в Telegram»", "«Получить код в MAX»"),
+  and: HS_CAP.and.replace("«Получить код в Telegram»", "«Получить код в MAX»"),
+};
 const send = (chat, text, kb) => tg("sendMessage", Object.assign({ chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true }, kb ? { reply_markup: kb } : {}));
 
 function checkInitData(initData, botToken) {
@@ -223,6 +230,12 @@ function status(u, t) {
   if (t < u.firstSeen + TRIAL_DAYS * DAY) return { plan: "trial", until: u.firstSeen + TRIAL_DAYS * DAY };
   return { plan: "expired", until: null };
 }
+// мессенджер, откуда открыли последним (Telegram – подпись Telegram; MAX – max_login), и выбор из настроек
+function msgrUpdate(u, user, extra) {
+  if (!user.web && !user.maxId && !isMaxOnly(user.id)) u.notify = "tg";
+  if (extra && ["auto", "tg", "max"].includes(extra.notify)) u.notifyPref = extra.notify;
+}
+const msgrView = (u) => ({ tg: !isMaxOnly(u.id), max: !!u.max || isMaxOnly(u.id), pref: u.notifyPref || "auto", last: viaOf(u) });
 // регистрация при первом входе + промокод (один код — один человек)
 async function access(token, bucket, user, rawCode, extra) {
   const t = Date.now();
@@ -231,10 +244,11 @@ async function access(token, bucket, user, rawCode, extra) {
     let o = (await getObj(token, bucket, ukey(user.id))) || { id: user.id, firstSeen: t, sent: {} };
     o.name = user.first_name || o.name || ""; o.lastSeen = t;
     if (extra && okTz(extra.tz)) o.tz = extra.tz;
+    msgrUpdate(o, user, extra);
     if (extra && extra.remind && typeof extra.remind === "object") { const rr = extra.remind; o.remind = { on: rr.on !== false, morning: hm(rr.morning) !== null ? rr.morning : "09:00", evening: hm(rr.evening) !== null ? rr.evening : "21:30" }; }
     await putObj(token, bucket, ukey(user.id), o);
     if (user.username) o.username = user.username;
-    return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true, who: o.username ? "@" + o.username : o.name || "" };
+    return { plan: "owner", until: t + 3650 * DAY, sub: subView(o), admin: true, who: o.username ? "@" + o.username : o.name || "", msgr: msgrView(o) };
   }
   let u = await getObj(token, bucket, ukey(user.id));
   if (!u) { // новый человек; если раньше удалял аккаунт — пробный период уже был
@@ -258,13 +272,14 @@ async function access(token, bucket, user, rawCode, extra) {
     }
   }
   u.name = user.first_name || u.name || ""; u.lastSeen = t; if (user.web) u.webAt = t; if (user.username) u.username = user.username;
+  msgrUpdate(u, user, extra);
   if (extra && okTz(extra.tz)) u.tz = extra.tz;
   if (extra && extra.remind && typeof extra.remind === "object") {
     const r = extra.remind;
     u.remind = { on: r.on !== false, morning: hm(r.morning) !== null ? r.morning : "09:00", evening: hm(r.evening) !== null ? r.evening : "21:30" };
   }
   await putObj(token, bucket, ukey(user.id), u);
-  return Object.assign(status(u, t), { promo, sub: subView(u), admin: isAdmin(user) || undefined, who: u.username ? "@" + u.username : u.name || "" });
+  return Object.assign(status(u, t), { promo, sub: subView(u), admin: isAdmin(user) || undefined, who: u.username ? "@" + u.username : u.name || "", msgr: msgrView(u) });
 }
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
 function notifyNastya(text) { if (process.env.NASTYA_ID) send(process.env.NASTYA_ID, text).catch(() => {}); }
@@ -595,10 +610,18 @@ async function maxSend(maxId, text, kb, opts) {
   return r;
 }
 // отправка человеку туда, где он сейчас: MAX или Telegram
+// куда писать: только MAX → MAX; связаны оба → выбор в настройках (notifyPref), по умолчанию «авто» – где открывал последним (notify)
+function viaOf(u) {
+  if (isMaxOnly(u.id)) return "max";
+  const pref = ["tg", "max"].includes(u.notifyPref) ? u.notifyPref : u.notify;
+  return pref === "max" && u.max ? "max" : "tg";
+}
 async function sendUser(u, text, kb) {
-  const mid = isMaxOnly(u.id) ? Number(u.id) - MAXBASE : u.notify === "max" && u.max ? u.max : 0;
-  if (mid) return maxSend(mid, text, kb && kb.inline_keyboard ? kb : null);
-  return send(u.id, text, kb || KB);
+  if (viaOf(u) === "max") return maxSend(isMaxOnly(u.id) ? Number(u.id) - MAXBASE : u.max, text, kb && kb.inline_keyboard ? kb : null);
+  const r = await send(u.id, text, kb || KB);
+  // Telegram не доставил (например, нет связи с ним из облака), а MAX связан – отправляем туда
+  if ((!r || !r.ok) && u.max) return maxSend(u.max, text, kb && kb.inline_keyboard ? kb : null);
+  return r;
 }
 async function maxInternal(token, bucket, maxUser) {
   const mid = Number(maxUser.user_id);
@@ -660,6 +683,7 @@ async function onMaxUpdate(token, bucket, up) {
     const cb = up.callback, mu = cb.user || {};
     await maxApi("POST", "/answers", { callback_id: cb.callback_id }, { notification: "Секунду…" });
     if (cb.payload === "vhod") return maxCode(token, bucket, mu);
+    if (cb.payload === "hsm:ios" || cb.payload === "hsm:and") { const os = cb.payload.slice(4); return maxSend(mu.user_id, HSM_CAP[os] + "\n\nАдрес: " + SITE, { inline_keyboard: [[{ text: "Скопировать адрес", copy_text: { text: SITE } }]] }, { img: HS_IMG[os], open: false }); }
     if (cb.payload === "link") return maxSend(mu.user_id, "Чтобы в MAX открывались твои записи из Telegram:\n1. В нашем Telegram-боте «Карта Глубины» отправь команду /max – он пришлет код.\n2. Отправь этот код сюда.", null, { open: false });
     return null;
   }
@@ -733,7 +757,7 @@ async function remind(token, bucket) {
         out.push([`${dm(nx)} продлится подписка «${tf.name}» — ${tf.price} ₽. Отменить продление можно в личном кабинете на сайте kartaglubiny.ru.`, null, () => { u.sent.preCharge = nx; }]);
       }
       // ярлык на экран телефона (без VPN) – на следующий день, один раз, если на сайт еще не заходил
-      if (!u.webAt && !u.sent.hs && !u.max && !isMaxOnly(u.id) && u.firstSeen && t - u.firstSeen > 20 * 3600000 && L.min >= 12 * 60 && L.min < 20 * 60) out.push([HS_TEXT, null, () => { u.sent.hs = t; }, HS_KB]);
+      if (!u.webAt && !u.sent.hs && u.firstSeen && t - u.firstSeen > 20 * 3600000 && L.min >= 12 * 60 && L.min < 20 * 60) { const mx = viaOf(u) === "max"; out.push([mx ? HSM_TEXT : HS_TEXT, null, () => { u.sent.hs = t; }, mx ? HSM_KB : HS_KB]); }
       // конец пробного периода и промокода
       const trialEnd = u.firstSeen + TRIAL_DAYS * DAY, paid = u.paidUntil && t < u.paidUntil;
       if (!paid && !u.promo && t > trialEnd - DAY && t < trialEnd && !u.sent.trialSoon) out.push([T.trialSoon, "Открыть приложение", () => { u.sent.trialSoon = t; }]);
@@ -884,7 +908,7 @@ module.exports.handler = async function (event, context) {
     } catch (e) { return reply(502, { error: "content_unavailable" }, origin); }
   }
   if (b.action === "access") {
-    try { return reply(200, await access(token, bucket, user, b.code || user.start_param, { tz: b.tz, remind: b.remind }), origin); }
+    try { return reply(200, await access(token, bucket, user, b.code || user.start_param, { tz: b.tz, remind: b.remind, notify: b.notify }), origin); }
     catch (e) { console.log("access", String(e).slice(0, 200)); return reply(502, { error: "storage" }, origin); }
   }
   return reply(400, { error: "bad_action" }, origin);

@@ -611,15 +611,19 @@ window.startApp = function () {
   function Me() {
     if (!S.remind) S.remind = { morning: "09:00", evening: "21:30", on: true };
     const R = S.remind, p = S.profile || {}, trial = !!(S.access && S.access.plan === "trial"), ron = R.on || trial;
+    const MS = S.access && S.access.msgr, np = S.notifyPref || (MS && MS.pref) || "auto"; // оба мессенджера связаны – даем выбор
     app.innerHTML = `<div class="stack">${back("#/notes", "Моя карта")}
       <div class="cap" style="margin-bottom:-6px">Личный кабинет</div>
       <div class="row" style="gap:14px"><label class="av big av-ed" aria-label="Поменять фото"><input type="file" accept="image/*" id="avf" hidden>${avInner()}<span class="av-cam" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span></label><span class="stack" style="gap:2px"><h1 style="font-size:24px">${esc(p.name || "Профиль")}</h1><span class="small">${p.avatar ? `<button type="button" class="pr-link" id="avrm" style="padding:0;font-size:13px">Убрать фото</button>` : "Нажми на кружок, чтобы поставить фото"}</span></span></div>
       <a class="link-row" href="#/sub"><span class="stack" style="gap:2px"><b>Подписка</b><span class="small" style="font-weight:400">${esc(planLine())}</span></span>${icon.chev}</a>
-      <div class="card" style="gap:6px"><b>Вход на сайте</b><span class="small">kartaglubiny.ru → «Войти через Telegram». Подписка и записи общие: записи хранятся на телефоне и зашифрованной копией на сервере.</span></div>
+      <div class="card" style="gap:6px"><b>Вход на сайте</b><span class="small">kartaglubiny.ru → «Нырнуть» → код из Telegram или MAX. Подписка и записи общие: записи хранятся на телефоне и зашифрованной копией на сервере.</span></div>
       <div class="card" style="gap:12px"><div class="row" style="justify-content:space-between"><b>Напоминания от бота</b><button type="button" class="tgl${ron ? " on" : ""}" id="ron" role="switch" aria-checked="${ron}" aria-label="Напоминания"${trial ? " disabled" : ""}><i></i></button></div>
         <label class="row" style="justify-content:space-between"><span class="small" style="color:var(--muted2)">Утро</span><input class="tm" id="rm" inputmode="numeric" maxlength="5" placeholder="09:00" aria-label="Время утреннего напоминания" value="${R.morning}"></label>
         <label class="row" style="justify-content:space-between"><span class="small" style="color:var(--muted2)">Вечер</span><input class="tm" id="re" inputmode="numeric" maxlength="5" placeholder="21:30" aria-label="Время вечернего напоминания" value="${R.evening}"></label>
         <span class="small">${trial ? "В пробный период напоминания включены всегда, время можно поменять. " : ""}Одна строка утром и одна вечером. Пропуск — это просто пропуск.</span></div>
+      ${MS && MS.tg && MS.max ? `<div class="card" style="gap:10px"><b>Куда присылать сообщения</b>
+        <div class="chips" role="radiogroup" aria-label="Куда присылать сообщения">${[["auto", "Авто"], ["tg", "Telegram"], ["max", "MAX"]].map(([v, l]) => `<button type="button" class="chip${np === v ? " on" : ""}" role="radio" aria-checked="${np === v}" data-np="${v}">${l}</button>`).join("")}</div>
+        <span class="small">${np === "auto" ? "Авто – в тот мессенджер, из которого Глубина открывалась последней." : np === "tg" ? "Напоминания и ответы приходят в Telegram." : "Напоминания и ответы приходят в MAX."}</span></div>` : ""}
       <a class="link-row" href="#/ask">Мои вопросы Насте ${icon.chev}</a>
       <a class="link-row" href="#/bug">Сообщить об ошибке ${icon.chev}</a>
       <a class="link-row" href="#/export">Собрать наблюдения для своего психолога ${icon.chev}</a>
@@ -631,6 +635,7 @@ window.startApp = function () {
       ${webSess() ? `<p class="small" style="text-align:center;margin-top:14px">Вход через Telegram: <b>${esc((S.access && S.access.who) || (window.KARTA_WEB_USER && window.KARTA_WEB_USER.first_name) || "аккаунт")}</b></p><button class="btn ghost" id="logout" style="margin-top:6px">Выйти из аккаунта на этом устройстве</button>` : ""}</div>`;
     const push = () => { clearTimeout(Me.t); Me.t = setTimeout(() => syncAccess(""), 800); }; // время напоминаний — боту
     $("#ron").onclick = () => { if (trial) return; R.on = !R.on; save(); push(); Me(); };
+    app.querySelectorAll("[data-np]").forEach((b) => b.onclick = () => { S.notifyPref = b.dataset.np; save(); push(); Me(); });
     $("#avf").onchange = (e) => { const x = e.target.files && e.target.files[0]; if (!x) return; shrinkImg(x, 256, true).then((d) => { S.profile.avatar = d; save(); Me(); }).catch(() => toast("Не получилось открыть фото")); };
     if ($("#avrm")) $("#avrm").onclick = () => { delete S.profile.avatar; save(); Me(); };
     const hhmm = (el, key) => {
@@ -999,10 +1004,10 @@ window.startApp = function () {
     // без связи с сервером ничего не выдумываем: оставляем, что было, или пробный период
     const local = () => { if (!S.access) S.access = { plan: "trial", since: now(), until: now() + 3 * 86400000 }; return null; };
     if (!window.KARTA_BOT || !window.KARTA_HEADERS || !(window.KARTA_HEADERS["X-Telegram-Init-Data"] || window.KARTA_HEADERS["X-Session"])) return Promise.resolve(local());
-    return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify({ action: "access", code: code || "", tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })(), remind: S.remind || { on: true, morning: "09:00", evening: "21:30" } }) })
+    return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify({ action: "access", code: code || "", tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })(), remind: S.remind || { on: true, morning: "09:00", evening: "21:30" }, notify: S.notifyPref || "" }) })
       .then((r) => r.ok ? r.json() : null).then((j) => {
         if (!j || !j.plan) return local();
-        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin, who: j.who || "" }; keep(); return j;
+        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin, who: j.who || "", msgr: j.msgr || null }; if (j.msgr && j.msgr.pref) S.notifyPref = j.msgr.pref; keep(); return j;
       }).catch(local);
   }
   // применить код (подарок или промокод) уже после знакомства: из ссылки бота или вручную в «Подписке»
