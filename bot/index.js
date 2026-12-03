@@ -778,7 +778,7 @@ async function remind(token, bucket) {
     if (!out.length) continue;
     for (const [text, btn, mark, kb, mo] of out) {
       const r = await sendUser(u, text, kb, mo); // утро и вечер в MAX – просто строка, без кнопки «Открыть Глубину»
-      if (r && r.ok) sent++; else u.sent.lastFail = ((r && r.description) || "fail").slice(0, 80);
+      if (r && r.ok) { sent++; u.sent.lastOk = t; delete u.sent.lastFail; } else { u.sent.lastFail = ((r && r.description) || "fail").slice(0, 80); u.sent.lastFailAt = t; }
       if (mark) mark();
     }
     await putObj(token, bucket, k, u);
