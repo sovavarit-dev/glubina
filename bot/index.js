@@ -88,7 +88,7 @@ async function bugReport(token, bucket, user, b) {
   await putObj(token, bucket, "bugs/" + id + ".json", meta);
   const bufs = imgs.map((x) => { const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(String(x)); return m ? Buffer.from(m[2], "base64") : null; }).filter((x) => x && x.length < 2500000);
   for (let i = 0; i < bufs.length; i++) await fetch(S3 + bucket + "/bugs/" + id + "-" + i + ".jpg", { method: "PUT", headers: { "X-YaCloud-SubjectToken": token, "Content-Type": "image/jpeg" }, body: bufs[i] }).catch(() => {});
-  const head = `🐞 Ошибка в приложении\nОт: ${esc(meta.name)} (id ${user.id})${meta.web ? " · сайт" : " · Telegram"}\nГде: ${esc(meta.where || "—")}\n${esc(meta.ua)}\n\n${esc(text || "(без текста)")}`;
+  const head = `📩 Поддержка (из приложения)\nОт: ${esc(meta.name)} (id ${user.id})${meta.web ? " · сайт" : " · Telegram"}\nГде: ${esc(meta.where || "—")}\n${esc(meta.ua)}\n\n${esc(text || "(без текста)")}`;
   if (process.env.NASTYA_ID) { await send(process.env.NASTYA_ID, head); for (const bf of bufs) await tgPhoto(process.env.NASTYA_ID, bf, "Скриншот к ошибке " + id); }
   return { ok: true };
 }

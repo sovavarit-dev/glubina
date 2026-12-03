@@ -589,8 +589,8 @@ window.startApp = function () {
     const st = { text: "", imgs: [], busy: false };
     const draw = () => {
       app.innerHTML = `<div class="stack" style="gap:16px">${back("#/me", "Личный кабинет")}
-        <div class="scr-h"><div class="cap">Личный кабинет</div><h1>Сообщить об ошибке</h1><p>Что случилось и на каком экране? Скриншот очень помогает.</p></div>
-        <textarea class="inp" id="bgt" rows="6" maxlength="3000" placeholder="Например: на экране «Подкасты» не запускается выпуск…">${esc(st.text)}</textarea>
+        <div class="scr-h"><div class="cap">Личный кабинет</div><h1>Связаться со службой поддержки</h1><p>Ошибка, вопрос про подписку или вход – напиши, ответим. Если что-то не работает, скриншот очень помогает.</p></div>
+        <textarea class="inp" id="bgt" rows="6" maxlength="3000" placeholder="Например: не приходит код для входа или на экране «Подкасты» не запускается выпуск…">${esc(st.text)}</textarea>
         <div class="row" style="gap:10px;flex-wrap:wrap">${st.imgs.map((x, i) => `<span class="bg-th"><img src="${x}" alt="Скриншот ${i + 1}"><button type="button" data-rm="${i}" aria-label="Убрать скриншот">×</button></span>`).join("")}
           ${st.imgs.length < 3 ? `<label class="bg-add"><input type="file" accept="image/*" id="bgf" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Скриншот</span></label>` : ""}</div>
         <button class="btn" id="bgs"${st.busy ? " disabled" : ""}>${st.busy ? "Отправляю…" : "Отправить"}</button>
@@ -599,7 +599,7 @@ window.startApp = function () {
       app.querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => { st.imgs.splice(+b.dataset.rm, 1); draw(); });
       const f = $("#bgf"); if (f) f.onchange = () => { const x = f.files && f.files[0]; if (!x) return; shrinkImg(x, 1280, false).then((d) => { st.imgs.push(d); draw(); }).catch(() => toast("Не получилось открыть картинку")); };
       $("#bgs").onclick = () => {
-        if (!st.text.trim() && !st.imgs.length) { toast("Опиши, что случилось"); return; }
+        if (!st.text.trim() && !st.imgs.length) { toast("Напиши, что случилось"); return; }
         st.busy = true; draw();
         botCall({ action: "bug", text: st.text, images: st.imgs, where: (window.KARTA_TRAIL || []).slice(-6, -1).join(" → "), ua: navigator.userAgent, ver: "v30" }).then((j) => {
           if (j && j.ok) { toast("Отправлено. Спасибо!"); go("#/me"); } else { st.busy = false; draw(); toast("Не получилось отправить. Попробуй еще раз"); }
@@ -625,7 +625,7 @@ window.startApp = function () {
         <div class="chips" role="radiogroup" aria-label="Куда присылать сообщения">${[["auto", "Авто"], ["tg", "Telegram"], ["max", "MAX"]].map(([v, l]) => `<button type="button" class="chip${np === v ? " on" : ""}" role="radio" aria-checked="${np === v}" data-np="${v}">${l}</button>`).join("")}</div>
         <span class="small">${np === "auto" ? "Авто – в тот мессенджер, из которого Глубина открывалась последней." : np === "tg" ? "Напоминания и ответы приходят в Telegram." : "Напоминания и ответы приходят в MAX."}</span></div>` : ""}
       <a class="link-row" href="#/ask">Мои вопросы Насте ${icon.chev}</a>
-      <a class="link-row" href="#/bug">Сообщить об ошибке ${icon.chev}</a>
+      <a class="link-row" href="#/bug">Связаться со службой поддержки ${icon.chev}</a>
       <a class="link-row" href="#/export">Собрать наблюдения для своего психолога ${icon.chev}</a>
       <a class="link-row" href="#/policy/privacy">Политика конфиденциальности ${icon.chev}</a>
       ${S.access && S.access.admin ? `<div class="demo stack" style="gap:10px">
