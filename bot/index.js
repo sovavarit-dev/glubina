@@ -616,11 +616,11 @@ function viaOf(u) {
   const pref = ["tg", "max"].includes(u.notifyPref) ? u.notifyPref : u.notify;
   return pref === "max" && u.max ? "max" : "tg";
 }
-async function sendUser(u, text, kb) {
-  if (viaOf(u) === "max") return maxSend(isMaxOnly(u.id) ? Number(u.id) - MAXBASE : u.max, text, kb && kb.inline_keyboard ? kb : null);
+async function sendUser(u, text, kb, mo) {
+  if (viaOf(u) === "max") return maxSend(isMaxOnly(u.id) ? Number(u.id) - MAXBASE : u.max, text, kb && kb.inline_keyboard ? kb : null, mo);
   const r = await send(u.id, text, kb || KB);
   // Telegram не доставил (например, нет связи с ним из облака), а MAX связан – отправляем туда
-  if ((!r || !r.ok) && u.max) return maxSend(u.max, text, kb && kb.inline_keyboard ? kb : null);
+  if ((!r || !r.ok) && u.max) return maxSend(u.max, text, kb && kb.inline_keyboard ? kb : null, mo);
   return r;
 }
 async function maxInternal(token, bucket, maxUser) {
@@ -662,7 +662,11 @@ async function maxStart(token, bucket, mu, payload) {
 async function maxCode(token, bucket, mu) {
   const me = await maxInternal(token, bucket, mu);
   const lc = await newLoginCode(token, bucket, me);
-  return maxSend(mu.user_id, `Код для входа на сайте kartaglubiny.ru:\n\n<b>${lc}</b>\n\nНажми «Скопировать код» и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] }, { open: false });
+  const r = await maxSend(mu.user_id, `Код для входа на сайте kartaglubiny.ru:\n\n<b>${lc}</b>\n\nНажми «Скопировать код» и вставь его на сайте в поле «Код из бота». Действует 10 минут. Никому его не передавай.`, { inline_keyboard: [[{ text: "Скопировать код", copy_text: { text: lc } }]] }, { open: false });
+  // запоминаем сообщение с кодом: когда кодом войдут (или он устареет) – сообщение удаляется, оно больше ни к чему
+  const mid = r && r.message && r.message.body && r.message.body.mid;
+  if (mid) { const k = "logincode/" + normLoginCode(lc) + ".json", L = await getObj(token, bucket, k).catch(() => null); if (L) { L.mx = mid; await putObj(token, bucket, k, L); } }
+  return r;
 }
 // связка с Telegram: в Telegram-боте /max → код → прислать сюда
 async function maxLink(token, bucket, mu, c) {
@@ -726,6 +730,13 @@ async function remind(token, bucket) {
     if (!op) { const st = await setup(); if (st.menu) { await putObj(token, bucket, "state/opened.json", { at: t }); notifyNastya("Приложение открыто для всех: кнопка «Открыть» теперь у каждого в боте."); } }
   }
   const keys = (await listKeys(token, bucket, "users/")).filter((k) => /^users\/\d+\.json$/.test(k));
+  // старые коды входа: удаляем и сами коды, и сообщения с ними в MAX
+  for (const k of (await listKeys(token, bucket, "logincode/").catch(() => [])).filter((x) => /\.json$/.test(x))) {
+    const L = await getObj(token, bucket, k).catch(() => null);
+    if (L && !L.used && t - (L.at || 0) < 10 * 60000) continue;
+    if (L && L.mx && !L.used) await maxApi("DELETE", "/messages", { message_id: L.mx }).catch(() => null);
+    await delObj(token, bucket, k).catch(() => null);
+  }
   const newsKeys = (await listKeys(token, bucket, "news/n-")).filter((k) => /\.json$/.test(k)).slice(-20);
   const news = [];
   for (const k of newsKeys) { const n = await getObj(token, bucket, k); if (n && n.id && t - n.at < 7 * DAY) news.push(n); }
@@ -743,7 +754,7 @@ async function remind(token, bucket) {
     if ((R.on || st.plan === "trial") && st.plan !== "expired") {
       for (const part of ["morning", "evening"]) {
         const at = hm(R[part]);
-        if (at !== null && L.min >= at && L.min < at + 60 && u.sent[part] !== L.date) out.push([lineFor(LINES, part, dayN) || T[part], null, () => { u.sent[part] = L.date; }]);
+        if (at !== null && L.min >= at && L.min < at + 60 && u.sent[part] !== L.date) out.push([lineFor(LINES, part, dayN) || T[part], null, () => { u.sent[part] = L.date; }, null, { open: false }]);
       }
     }
     if (day) {
@@ -765,8 +776,8 @@ async function remind(token, bucket) {
       else if (!paid && u.promo && t >= promoEnd() - 12 * 3600000 && !u.sent.promoEnd) out.push([T.promoEnd, "Открыть приложение", () => { u.sent.promoEnd = t; }]);
     }
     if (!out.length) continue;
-    for (const [text, btn, mark, kb] of out) {
-      const r = await sendUser(u, text, kb);
+    for (const [text, btn, mark, kb, mo] of out) {
+      const r = await sendUser(u, text, kb, mo); // утро и вечер в MAX – просто строка, без кнопки «Открыть Глубину»
       if (r && r.ok) sent++; else u.sent.lastFail = ((r && r.description) || "fail").slice(0, 80);
       if (mark) mark();
     }
@@ -857,7 +868,8 @@ module.exports.handler = async function (event, context) {
       const k = "logincode/" + c + ".json", L = await getObj(token, bucket, k);
       if (!L) return reply(200, { error: "bad_code" }, origin);
       if (L.used || Date.now() - L.at > 10 * 60000) return reply(200, { error: "expired" }, origin);
-      await putObj(token, bucket, k, { used: true, at: L.at });
+      await putObj(token, bucket, k, { used: true, at: L.at, mx: L.mx });
+      if (L.mx) await maxApi("DELETE", "/messages", { message_id: L.mx }).catch(() => null); // код использован – убираем сообщение с ним в MAX
       if (!isAllowed(L.id)) return reply(200, { error: "closed" }, origin);
       return reply(200, { session: makeSession(L.id, L.name), name: L.name }, origin);
     } catch (e) { console.log("logincode", String(e).slice(0, 200)); return reply(502, { error: "storage" }, origin); }
