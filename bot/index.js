@@ -224,7 +224,7 @@ const giftCodes = async (token, bucket) => { const g = await getObj(token, bucke
 const giftActive = (u, t) => !!u.gift && (!u.giftUntil || (t || Date.now()) < u.giftUntil);
 function status(u, t) {
   t = t || Date.now();
-  if (giftActive(u, t)) return { plan: "gift", until: u.giftUntil || null, code: u.gift };
+  if (giftActive(u, t)) return { plan: "gift", until: u.giftUntil || null, code: u.gift, open: !!u.giftOpen || undefined };
   if (u.paidUntil && t < u.paidUntil) return { plan: u.tariff || "paid", until: u.paidUntil };
   if (u.promo && t < promoEnd()) return { plan: "promo", until: promoEnd(), code: u.promo };
   if (t < u.firstSeen + TRIAL_DAYS * DAY) return { plan: "trial", until: u.firstSeen + TRIAL_DAYS * DAY };
@@ -261,7 +261,7 @@ async function access(token, bucket, user, rawCode, extra) {
   if (code && !giftActive(u, t) && gifts[code]) {
     const reg = (await getObj(token, bucket, "promo/used.json")) || {};
     if (reg[code] && String(reg[code]) !== String(user.id)) promo = "used";
-    else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); const gu = gifts[code].until ? new Date(gifts[code].until + "T23:59:59+03:00").getTime() : 0; u.gift = code; u.giftAt = t; if (gu) u.giftUntil = gu; else delete u.giftUntil; promo = "ok"; notifyNastya(`Подарочный код ${code} применен: ${esc(user.first_name || "")} (id ${user.id}). Полный доступ ${gu ? "до " + dm(gu) : "без срока"}.`); }
+    else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); const gu = gifts[code].until ? new Date(gifts[code].until + "T23:59:59+03:00").getTime() : 0; u.gift = code; u.giftAt = t; u.giftOpen = !!gifts[code].open; if (gu) u.giftUntil = gu; else delete u.giftUntil; promo = "ok"; notifyNastya(`Подарочный код ${code} применен: ${esc(user.first_name || "")} (id ${user.id}). Полный доступ ${gu ? "до " + dm(gu) : "без срока"}.`); }
   } else if (code && !u.promo && !giftActive(u, t)) {
     if (!codes().includes(code)) promo = "unknown";
     else if (t > promoEnd()) promo = "expired";
@@ -271,6 +271,7 @@ async function access(token, bucket, user, rawCode, extra) {
       else { reg[code] = user.id; await putObj(token, bucket, "promo/used.json", reg); u.promo = code; u.promoAt = t; promo = "ok"; notifyNastya(`Промокод ${code} применен: ${esc(user.first_name || "")} (id ${user.id})`); }
     }
   }
+  if (u.gift && u.giftOpen === undefined && giftActive(u, t)) { const g = (await giftCodes(token, bucket))[u.gift]; u.giftOpen = !!(g && g.open); } // «все открыто» для кодов, примененных раньше
   u.name = user.first_name || u.name || ""; u.lastSeen = t; if (user.web) u.webAt = t; if (user.username) u.username = user.username;
   msgrUpdate(u, user, extra);
   if (extra && okTz(extra.tz)) u.tz = extra.tz;

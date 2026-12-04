@@ -129,7 +129,8 @@ window.startApp = function () {
     return prevTs ? prevTs + NEXT_AFTER : null; // null — предыдущая еще не пройдена
   }
   // промокод (декабрь 2026): люди уже проходили эти погружения вживую — все открыто сразу, интеграции без ожидания
-  const promoOpen = () => !!(S.access && S.access.plan === "promo" && now() < new Date((S.access.until || "2026-12-30") + "T23:59:59").getTime());
+  const promoOpen = () => !!(S.access && ((S.access.plan === "promo" && now() < new Date((S.access.until || "2026-12-30") + "T23:59:59").getTime())
+    || (S.access.plan === "gift" && S.access.open && (!S.access.untilTs || Date.now() < S.access.untilTs)))); // подарочный код «все открыто» (для коллег) – так же без ожиданий
   // доступ по тарифу. Пробный период: первое погружение «Первых шагов» и одно вне циклов (любое, на выбор).
   // После пробного периода новые погружения, подкасты, Проводник и вопросы Насте – с подпиской; свои записи и пройденное остаются.
   const planNow = () => (S.access && S.access.plan) || "trial";
@@ -1007,7 +1008,7 @@ window.startApp = function () {
     return fetch(window.KARTA_BOT, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, window.KARTA_HEADERS), body: JSON.stringify({ action: "access", code: code || "", tz: (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })(), remind: S.remind || { on: true, morning: "09:00", evening: "21:30" }, notify: S.notifyPref || "" }) })
       .then((r) => r.ok ? r.json() : null).then((j) => {
         if (!j || !j.plan) return local();
-        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, admin: !!j.admin, who: j.who || "", msgr: j.msgr || null }; if (j.msgr && j.msgr.pref) S.notifyPref = j.msgr.pref; keep(); return j;
+        S.access = { plan: j.plan, until: j.until ? new Date(j.until + 3 * 3600000).toISOString().slice(0, 10) : null, untilTs: j.until, code: j.code || "", sub: j.sub || null, open: !!j.open, admin: !!j.admin, who: j.who || "", msgr: j.msgr || null }; if (j.msgr && j.msgr.pref) S.notifyPref = j.msgr.pref; keep(); return j;
       }).catch(local);
   }
   // применить код (подарок или промокод) уже после знакомства: из ссылки бота или вручную в «Подписке»
